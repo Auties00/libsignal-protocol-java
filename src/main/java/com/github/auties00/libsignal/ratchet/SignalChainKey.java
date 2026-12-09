@@ -1,10 +1,10 @@
 package com.github.auties00.libsignal.ratchet;
 
-import com.github.auties00.libsignal.mixins.HmacSha256KeySpecMixin;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
+import com.github.auties00.daedalus.protobuf.model.ProtobufFieldPresence;
+import com.github.auties00.daedalus.protobuf.model.ProtobufVersion;
+import com.github.auties00.daedalus.typesystem.jdk.support.javax.crypto.SecretKeyMixinSpec;
 import com.github.auties00.libsignal.util.HKDF;
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.IvParameterSpec;
@@ -12,30 +12,25 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 
-@ProtobufMessage
-public final class SignalChainKey {
+/**
+ * A symmetric ratchet chain key.
+ *
+ * <p>Wire layout: {@code 1: uint32 index}, {@code 2: bytes key}.
+ *
+ * @param index the index of the next message key this chain derives
+ * @param key   the HMAC-SHA256 chain key
+ */
+@ProtobufMessage(version = ProtobufVersion.EDITION_2023)
+public record SignalChainKey(
+        @ProtobufMessage.Uint32Field(index = 1, fieldPresence = ProtobufFieldPresence.IMPLICIT)
+        int index,
+        @ProtobufMessage.BytesField(index = 2)
+        @SecretKeyMixinSpec.Parameters(algorithm = "HmacSHA256")
+        SecretKeySpec key
+) {
     private static final byte[] MESSAGE_KEY_SEED = {0x01};
     private static final byte[] CHAIN_KEY_SEED = {0x02};
     private static final byte[] MESSAGE_KEY_INFO = "WhisperMessageKeys".getBytes(StandardCharsets.UTF_8);
-
-    @ProtobufProperty(index = 1, type = ProtobufType.UINT32)
-    final int index;
-
-    @ProtobufProperty(index = 2, type = ProtobufType.BYTES, mixins = HmacSha256KeySpecMixin.class)
-    final SecretKeySpec key;
-
-    SignalChainKey(int index, SecretKeySpec key) {
-        this.index = index;
-        this.key = key;
-    }
-
-    public int index() {
-        return index;
-    }
-
-    public SecretKeySpec key() {
-        return key;
-    }
 
     public SignalChainKey next(Mac mac) {
         try {

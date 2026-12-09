@@ -64,9 +64,7 @@ public final class SignalFingerprintGenerator {
                 throw new InternalError();
             }
 
-            return new SignalLogicalFingerprintBuilder()
-                    .content(hash)
-                    .build();
+            return new SignalLogicalFingerprint(hash);
         } catch (NoSuchAlgorithmException exception) {
             throw new InternalError(exception);
         }

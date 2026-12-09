@@ -24,7 +24,7 @@ public class SignalFingerprintGeneratorTest {
     private static final byte[] BOB_SCANNABLE_FINGERPRINT_V2 = new byte[]{(byte) 0x08, (byte) 0x02, (byte) 0x12, (byte) 0x22, (byte) 0x0a, (byte) 0x20, (byte) 0xd6, (byte) 0x2c, (byte) 0xbf, (byte) 0x73, (byte) 0xa1, (byte) 0x15, (byte) 0x92, (byte) 0x01, (byte) 0x5b, (byte) 0x6b, (byte) 0x9f, (byte) 0x16, (byte) 0x82, (byte) 0xac, (byte) 0x30, (byte) 0x6f, (byte) 0xea, (byte) 0x3a, (byte) 0xaf, (byte) 0x38, (byte) 0x85, (byte) 0xb8, (byte) 0x4d, (byte) 0x12, (byte) 0xbc, (byte) 0xa6, (byte) 0x31, (byte) 0xe9, (byte) 0xd4, (byte) 0xfb, (byte) 0x3a, (byte) 0x4d, (byte) 0x1a, (byte) 0x22, (byte) 0x0a, (byte) 0x20, (byte) 0x1e, (byte) 0x30, (byte) 0x1a, (byte) 0x03, (byte) 0x53, (byte) 0xdc, (byte) 0xe3, (byte) 0xdb, (byte) 0xe7, (byte) 0x68, (byte) 0x4c, (byte) 0xb8, (byte) 0x33, (byte) 0x6e, (byte) 0x85, (byte) 0x13, (byte) 0x6c, (byte) 0xdc, (byte) 0x0e, (byte) 0xe9, (byte) 0x62, (byte) 0x19, (byte) 0x49, (byte) 0x4a, (byte) 0xda, (byte) 0x30, (byte) 0x5d, (byte) 0x62, (byte) 0xa7, (byte) 0xbd, (byte) 0x61, (byte) 0xdf};
 
     @Test
-    public void testVectorsVersion1() {
+    public void testVectorsVersion1() throws Exception {
         var aliceIdentityKey = SignalIdentityPublicKey.ofDirect(ALICE_IDENTITY);
         var bobIdentityKey = SignalIdentityPublicKey.ofDirect(BOB_IDENTITY);
         var aliceStableId = "+14152222222".getBytes();
@@ -43,12 +43,12 @@ public class SignalFingerprintGeneratorTest {
         assertEquals(DISPLAYABLE_FINGERPRINT_V1, aliceFingerprint.toDisplayText());
         assertEquals(DISPLAYABLE_FINGERPRINT_V1, bobFingerprint.toDisplayText());
 
-        assertEquals(SignalCombinedFingerprintSpec.decode(ALICE_SCANNABLE_FINGERPRINT_V1), aliceFingerprint);
-        assertEquals(SignalCombinedFingerprintSpec.decode(BOB_SCANNABLE_FINGERPRINT_V1), bobFingerprint);
+        assertEquals(SignalCombinedFingerprintSpec.of().decodeProtobufBinary(ALICE_SCANNABLE_FINGERPRINT_V1), aliceFingerprint);
+        assertEquals(SignalCombinedFingerprintSpec.of().decodeProtobufBinary(BOB_SCANNABLE_FINGERPRINT_V1), bobFingerprint);
     }
 
     @Test
-    public void testVectorsVersion2() {
+    public void testVectorsVersion2() throws Exception {
         var aliceIdentityKey = SignalIdentityPublicKey.ofDirect(ALICE_IDENTITY);
         var bobIdentityKey = SignalIdentityPublicKey.ofDirect(BOB_IDENTITY);
         var aliceStableId = "+14152222222".getBytes();
@@ -68,8 +68,8 @@ public class SignalFingerprintGeneratorTest {
         assertEquals(DISPLAYABLE_FINGERPRINT_V2, aliceFingerprint.toDisplayText());
         assertEquals(DISPLAYABLE_FINGERPRINT_V2, bobFingerprint.toDisplayText());
 
-        assertEquals(SignalCombinedFingerprintSpec.decode(ALICE_SCANNABLE_FINGERPRINT_V2), aliceFingerprint);
-        assertEquals(SignalCombinedFingerprintSpec.decode(BOB_SCANNABLE_FINGERPRINT_V2), bobFingerprint);
+        assertEquals(SignalCombinedFingerprintSpec.of().decodeProtobufBinary(ALICE_SCANNABLE_FINGERPRINT_V2), aliceFingerprint);
+        assertEquals(SignalCombinedFingerprintSpec.of().decodeProtobufBinary(BOB_SCANNABLE_FINGERPRINT_V2), bobFingerprint);
     }
 
     @Test

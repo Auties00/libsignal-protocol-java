@@ -1,8 +1,8 @@
 package com.github.auties00.libsignal.key;
 
 import com.github.auties00.curve25519.Curve25519;
-import it.auties.protobuf.annotation.ProtobufDeserializer;
-import it.auties.protobuf.annotation.ProtobufSerializer;
+import com.github.auties00.daedalus.typesystem.annotation.TypeDeserializer;
+import com.github.auties00.daedalus.typesystem.annotation.TypeSerializer;
 
 import java.util.Arrays;
 import java.util.Objects;
@@ -24,7 +24,7 @@ public final class SignalIdentityPrivateKey implements SignalIdentityKey {
         return new SignalIdentityPrivateKey(Curve25519.randomPrivateKey());
     }
 
-    @ProtobufDeserializer
+    @TypeDeserializer
     public static SignalIdentityPrivateKey ofDirect(byte[] encodedPoint) {
         Objects.requireNonNull(encodedPoint, "encodedPoint cannot be null");
         if(encodedPoint.length != KEY_LENGTH) {
@@ -38,7 +38,7 @@ public final class SignalIdentityPrivateKey implements SignalIdentityKey {
         return new SignalIdentityPrivateKey(encodedPoint);
     }
 
-    @ProtobufSerializer
+    @TypeSerializer
     @Override
     public byte[] toEncodedPoint() {
         return encodedPoint;

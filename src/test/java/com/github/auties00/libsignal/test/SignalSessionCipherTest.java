@@ -6,16 +6,16 @@ import com.github.auties00.libsignal.SignalProtocolStore;
 import com.github.auties00.libsignal.SignalSessionCipher;
 import com.github.auties00.libsignal.key.SignalIdentityKeyPair;
 import com.github.auties00.libsignal.key.SignalIdentityPublicKey;
-import com.github.auties00.libsignal.key.SignalPreKeyPairBuilder;
-import com.github.auties00.libsignal.key.SignalSignedKeyPairBuilder;
+import com.github.auties00.libsignal.key.SignalPreKeyPairSpec;
+import com.github.auties00.libsignal.key.SignalSignedKeyPairSpec;
 import com.github.auties00.libsignal.protocol.SignalCiphertextMessage;
 import com.github.auties00.libsignal.protocol.SignalMessage;
 import com.github.auties00.libsignal.protocol.SignalPreKeyMessage;
-import com.github.auties00.libsignal.ratchet.SignalAliceParametersBuilder;
-import com.github.auties00.libsignal.ratchet.SignalBobParametersBuilder;
+import com.github.auties00.libsignal.ratchet.SignalAliceParametersSpec;
+import com.github.auties00.libsignal.ratchet.SignalBobParametersSpec;
 import com.github.auties00.libsignal.ratchet.SignalRatchetingSession;
 import com.github.auties00.libsignal.state.SignalPreKeyBundle;
-import com.github.auties00.libsignal.state.SignalPreKeyBundleBuilder;
+import com.github.auties00.libsignal.state.SignalPreKeyBundleSpec;
 import com.github.auties00.libsignal.state.SignalSessionRecord;
 import com.github.auties00.libsignal.state.SignalSessionState;
 import org.apache.commons.math3.util.Pair;
@@ -39,17 +39,14 @@ public class SignalSessionCipherTest {
 
     @Test
     public void testBasicSessionV3() throws NoSuchAlgorithmException {
-        var aliceSessionRecord = new SignalSessionRecord();
-        var bobSessionRecord = new SignalSessionRecord();
-
-        initializeSessionsV3(aliceSessionRecord.sessionState(), bobSessionRecord.sessionState());
+        var sessionRecords = initializeSessionsV3();
+        var aliceSessionRecord = sessionRecords[0];
+        var bobSessionRecord = sessionRecords[1];
         var aliceStore = new InMemorySignalProtocolStore();
         var bobStore = new InMemorySignalProtocolStore();
 
-        aliceSessionRecord.setFresh(false);
         aliceStore.addSession(BOB_ADDRESS, bobSessionRecord);
 
-        bobSessionRecord.setFresh(false);
         bobStore.addSession(ALICE_ADDRESS, aliceSessionRecord);
 
         var aliceCipher = new SignalSessionCipher(aliceStore);
@@ -116,18 +113,15 @@ public class SignalSessionCipherTest {
 
     @Test
     public void testMessageKeyLimits() throws NoSuchAlgorithmException {
-        var aliceSessionRecord = new SignalSessionRecord();
-        var bobSessionRecord = new SignalSessionRecord();
-
-        initializeSessionsV3(aliceSessionRecord.sessionState(), bobSessionRecord.sessionState());
+        var sessionRecords = initializeSessionsV3();
+        var aliceSessionRecord = sessionRecords[0];
+        var bobSessionRecord = sessionRecords[1];
 
         var aliceStore = new InMemorySignalProtocolStore();
         var bobStore = new InMemorySignalProtocolStore();
 
-        aliceSessionRecord.setFresh(false);
         aliceStore.addSession(BOB_ADDRESS, bobSessionRecord);
 
-        bobSessionRecord.setFresh(false);
         bobStore.addSession(ALICE_ADDRESS, aliceSessionRecord);
 
         var aliceCipher = new SignalSessionCipher(aliceStore);
@@ -150,7 +144,7 @@ public class SignalSessionCipherTest {
         }
     }
 
-    private void initializeSessionsV3(SignalSessionState aliceSessionState, SignalSessionState bobSessionState) throws NoSuchAlgorithmException {
+    private SignalSessionRecord[] initializeSessionsV3() throws NoSuchAlgorithmException {
         var aliceIdentityKeyPair = SignalIdentityKeyPair.random();
         var aliceIdentityKey = new SignalIdentityKeyPair(aliceIdentityKeyPair.publicKey(), aliceIdentityKeyPair.privateKey());
         var aliceBaseKey = SignalIdentityKeyPair.random();
@@ -160,7 +154,7 @@ public class SignalSessionCipherTest {
                 bobIdentityKeyPair.privateKey());
         var bobEphemeralKey = SignalIdentityKeyPair.random();
 
-        var aliceParameters = new SignalAliceParametersBuilder()
+        var aliceParameters = SignalAliceParametersSpec.of().newBuilder()
                 .ourBaseKey(aliceBaseKey)
                 .ourIdentityKey(aliceIdentityKey)
                 .theirOneTimePreKey((SignalIdentityPublicKey) null)
@@ -169,17 +163,18 @@ public class SignalSessionCipherTest {
                 .theirIdentityKey(bobIdentityKey.publicKey())
                 .build();
 
-        var bobParameters = new SignalBobParametersBuilder()
+        var bobParameters = SignalBobParametersSpec.of().newBuilder()
                 .ourRatchetKey(bobEphemeralKey)
                 .ourSignedPreKey(bobEphemeralKey)
-                .ourOneTimePreKey(null)
+                .ourOneTimePreKey((SignalIdentityKeyPair) null)
                 .ourIdentityKey(bobIdentityKey)
                 .theirIdentityKey(aliceIdentityKey.publicKey())
                 .theirBaseKey(aliceBaseKey.publicKey())
                 .build();
 
-        SignalRatchetingSession.initializeSession(aliceSessionState, aliceParameters);
-        SignalRatchetingSession.initializeSession(bobSessionState, bobParameters);
+        var aliceSessionState = SignalRatchetingSession.initializeSession(new SignalSessionState(), aliceParameters);
+        var bobSessionState = SignalRatchetingSession.initializeSession(new SignalSessionState(), bobParameters);
+        return new SignalSessionRecord[]{new SignalSessionRecord(aliceSessionState), new SignalSessionRecord(bobSessionState)};
     }
 
     @Test
@@ -231,12 +226,12 @@ public class SignalSessionCipherTest {
         assertEquals(SignalCiphertextMessage.PRE_KEY_TYPE, outgoingMessage.type());
 
         var incomingMessage = SignalPreKeyMessage.ofSerialized(outgoingMessage.toSerialized());
-        var preKey = new SignalPreKeyPairBuilder()
+        var preKey = SignalPreKeyPairSpec.of().newBuilder()
                 .id(bobPreKey.preKeyId())
                 .keyPair(bobPreKeyPair)
                 .build();
         bobStore.addPreKey(preKey);
-        var signedPreKey = new SignalSignedKeyPairBuilder()
+        var signedPreKey = SignalSignedKeyPairSpec.of().newBuilder()
                 .id(22)
                 .keyPair(bobSignedPreKeyPair)
                 .signature(bobSignedPreKeySignature)
@@ -341,12 +336,12 @@ public class SignalSessionCipherTest {
                 23, bobSignedPreKeyPair.publicKey(), bobSignedPreKeySignature,
                 bobStore.identityKeyPair().publicKey());
 
-        preKey = new SignalPreKeyPairBuilder()
+        preKey = SignalPreKeyPairSpec.of().newBuilder()
                 .id(bobPreKey.preKeyId())
                 .keyPair(bobPreKeyPair)
                 .build();
         bobStore.addPreKey(preKey);
-        signedPreKey = new SignalSignedKeyPairBuilder()
+        signedPreKey = SignalSignedKeyPairSpec.of().newBuilder()
                 .id(23)
                 .keyPair(bobSignedPreKeyPair)
                 .signature(bobSignedPreKeySignature)
@@ -436,12 +431,12 @@ public class SignalSessionCipherTest {
                 0, null, null,
                 bobStore.identityKeyPair().publicKey());
 
-        var preKey = new SignalPreKeyPairBuilder()
+        var preKey = SignalPreKeyPairSpec.of().newBuilder()
                 .id(bobPreKey.preKeyId())
                 .keyPair(bobPreKeyPair)
                 .build();
         bobStore.addPreKey(preKey);
-        var signedPreKey = new SignalSignedKeyPairBuilder()
+        var signedPreKey = SignalSignedKeyPairSpec.of().newBuilder()
                 .id(22)
                 .keyPair(bobSignedPreKeyPair)
                 .signature(bobSignedPreKeySignature)
@@ -473,12 +468,12 @@ public class SignalSessionCipherTest {
                 22, bobSignedPreKeyPair.publicKey(), bobSignedPreKeySignature,
                 bobStore.identityKeyPair().publicKey());
 
-        var preKey = new SignalPreKeyPairBuilder()
+        var preKey = SignalPreKeyPairSpec.of().newBuilder()
                 .id(bobPreKey.preKeyId())
                 .keyPair(bobPreKeyPair)
                 .build();
         bobStore.addPreKey(preKey);
-        var signedPreKey = new SignalSignedKeyPairBuilder()
+        var signedPreKey = SignalSignedKeyPairSpec.of().newBuilder()
                 .id(22)
                 .keyPair(bobSignedPreKeyPair)
                 .signature(bobSignedPreKeySignature)
@@ -537,12 +532,12 @@ public class SignalSessionCipherTest {
                 22, bobSignedPreKeyPair.publicKey(), bobSignedPreKeySignature,
                 bobStore.identityKeyPair().publicKey());
 
-        var preKey = new SignalPreKeyPairBuilder()
+        var preKey = SignalPreKeyPairSpec.of().newBuilder()
                 .id(bobPreKey.preKeyId())
                 .keyPair(bobPreKeyPair)
                 .build();
         bobStore.addPreKey(preKey);
-        var signedPreKey = new SignalSignedKeyPairBuilder()
+        var signedPreKey = SignalSignedKeyPairSpec.of().newBuilder()
                 .id(22)
                 .keyPair(bobSignedPreKeyPair)
                 .signature(bobSignedPreKeySignature)
@@ -614,12 +609,12 @@ public class SignalSessionCipherTest {
         var incomingMessage = SignalPreKeyMessage.ofSerialized(outgoingMessage.toSerialized());
         assertFalse(incomingMessage.preKeyId().isPresent());
 
-        var preKey = new SignalPreKeyPairBuilder()
+        var preKey = SignalPreKeyPairSpec.of().newBuilder()
                 .id(bobPreKey.preKeyId())
                 .keyPair(bobPreKeyPair)
                 .build();
         bobStore.addPreKey(preKey);
-        var signedPreKey = new SignalSignedKeyPairBuilder()
+        var signedPreKey = SignalSignedKeyPairSpec.of().newBuilder()
                 .id(22)
                 .keyPair(bobSignedPreKeyPair)
                 .signature(bobSignedPreKeySignature)
@@ -1031,7 +1026,7 @@ public class SignalSessionCipherTest {
         var aliceUnsignedPreKeyId = new Random().nextInt(0xFFFFFF);
         var aliceSignature = Curve25519.sign(aliceStore.identityKeyPair().privateKey().toEncodedPoint(),
                 ALICE_SIGNED_PRE_KEY.publicKey().toSerialized());
-        var alicePreKeyBundle = new SignalPreKeyBundleBuilder()
+        var alicePreKeyBundle = SignalPreKeyBundleSpec.of().newBuilder()
                 .registrationId(1)
                 .deviceId(1)
                 .preKeyId(aliceUnsignedPreKeyId)
@@ -1041,12 +1036,12 @@ public class SignalSessionCipherTest {
                 .signedPreKeySignature(aliceSignature)
                 .identityKey(aliceStore.identityKeyPair().publicKey())
                 .build();
-        var aliceSignedKeyPair = new SignalSignedKeyPairBuilder()
+        var aliceSignedKeyPair = SignalSignedKeyPairSpec.of().newBuilder()
                 .id(ALICE_SIGNED_PRE_KEY_ID)
                 .keyPair(ALICE_SIGNED_PRE_KEY)
                 .signature(aliceSignature)
                 .build();
-        var alicePreKeyPair = new SignalPreKeyPairBuilder()
+        var alicePreKeyPair = SignalPreKeyPairSpec.of().newBuilder()
                 .id(aliceUnsignedPreKeyId)
                 .keyPair(aliceUnsignedPreKey)
                 .build();
@@ -1061,7 +1056,7 @@ public class SignalSessionCipherTest {
         var bobSignature = Curve25519.sign(bobStore.identityKeyPair().privateKey().toEncodedPoint(),
                 BOB_SIGNED_PRE_KEY.publicKey().toSerialized());
 
-        var bobPreKeyBundle = new SignalPreKeyBundleBuilder()
+        var bobPreKeyBundle = SignalPreKeyBundleSpec.of().newBuilder()
                 .registrationId(1)
                 .deviceId(1)
                 .preKeyId(bobUnsignedPreKeyId)
@@ -1072,12 +1067,12 @@ public class SignalSessionCipherTest {
                 .identityKey(bobStore.identityKeyPair().publicKey())
                 .build();
 
-        var bobSignedKeyPair = new SignalSignedKeyPairBuilder()
+        var bobSignedKeyPair = SignalSignedKeyPairSpec.of().newBuilder()
                 .id(BOB_SIGNED_PRE_KEY_ID)
                 .signature(bobSignature)
                 .keyPair(BOB_SIGNED_PRE_KEY)
                 .build();
-        var bobPreKeyPair = new SignalPreKeyPairBuilder()
+        var bobPreKeyPair = SignalPreKeyPairSpec.of().newBuilder()
                 .id(bobUnsignedPreKeyId)
                 .keyPair(bobUnsignedPreKey)
                 .build();

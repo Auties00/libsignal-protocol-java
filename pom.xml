@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>com.github.auties00</groupId>
     <artifactId>libsignal</artifactId>
-    <version>0.0.5</version>
+    <version>0.2.0</version>
     <name>${project.groupId}:${project.artifactId}</name>
     <description>A ratcheting forward secrecy protocol that works in synchronous and asynchronous messaging environments.</description>
     <url>https://github.com/Auties00/libsignal-java</url>
@@ -51,27 +51,6 @@
             </activation>
             <build>
                 <plugins>
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-compiler-plugin</artifactId>
-                        <version>${compiler.plugin.version}</version>
-                        <configuration>
-                            <source>${java.version}</source>
-                            <target>${java.version}</target>
-                            <release>${java.version}</release>
-                            <compilerArgs>
-                                <compilerArg>--enable-preview</compilerArg>
-                            </compilerArgs>
-                            <annotationProcessorPaths>
-                                <annotationProcessorPath>
-                                    <groupId>com.github.auties00</groupId>
-                                    <artifactId>protobuf-serialization-plugin</artifactId>
-                                    <version>${protobuf.version}</version>
-                                </annotationProcessorPath>
-                            </annotationProcessorPaths>
-                        </configuration>
-                    </plugin>
-
                     <!-- Attach the sourcecode -->
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
@@ -103,9 +82,9 @@
                         <configuration>
                             <release>${java.version}</release>
                             <failOnError>true</failOnError>
-                            <show>private</show>
-                            <debug>true</debug>
-                            <verbose>true</verbose>
+                            <additionalOptions>
+                                <additionalOption>--enable-preview</additionalOption>
+                            </additionalOptions>
                         </configuration>
                     </plugin>
 
@@ -177,19 +156,24 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <maven.surefire.plugin.version>3.0.0-M5</maven.surefire.plugin.version>
-        <maven.gpg.plugin.version>1.6</maven.gpg.plugin.version>
-        <maven.compiler.plugin.version>3.8.1</maven.compiler.plugin.version>
-        <maven.source.plugin.version>3.0.1</maven.source.plugin.version>
-        <maven.javadoc.plugin.version>3.2.0</maven.javadoc.plugin.version>
-        <maven.deploy.plugin.version>2.8.2</maven.deploy.plugin.version>
+        <java.version>26</java.version>
+        <!--
+            Daedalus' processor and part of its runtime are preview class files: javac, javadoc and every JVM that
+            runs the library need preview features enabled. The Maven JVM itself is started with preview enabled by
+            .mvn/jvm.config, because the processor runs inside javac. Daedalus reads strings through the Vector API,
+            which a class-path JVM must add explicitly.
+        -->
+        <libsignal.preview.argLine>--enable-preview --add-modules jdk.incubator.vector</libsignal.preview.argLine>
+        <maven.surefire.plugin.version>3.0.0-M9</maven.surefire.plugin.version>
+        <maven.gpg.plugin.version>3.2.7</maven.gpg.plugin.version>
+        <maven.compiler.plugin.version>3.15.0</maven.compiler.plugin.version>
+        <maven.source.plugin.version>3.3.1</maven.source.plugin.version>
+        <maven.javadoc.plugin.version>3.11.2</maven.javadoc.plugin.version>
         <sonatype.central.plugin.version>0.8.0</sonatype.central.plugin.version>
-        <junit.version>5.8.2</junit.version>
-        <java.version>25</java.version>
-        <protobuf.version>3.4.5</protobuf.version>
+        <junit.version>5.10.0-M1</junit.version>
+        <jmh.version>1.37</jmh.version>
+        <daedalus.version>4.0.0</daedalus.version>
         <curve25519.version>3.0.1</curve25519.version>
-        <compiler.plugin.version>3.11.0</compiler.plugin.version>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
     <build>
@@ -200,19 +184,20 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>${maven.compiler.plugin.version}</version>
                 <configuration>
-                    <source>${java.version}</source>
-                    <target>${java.version}</target>
                     <release>${java.version}</release>
+                    <compilerArgs>
+                        <arg>--enable-preview</arg>
+                    </compilerArgs>
                     <annotationProcessorPaths>
                         <annotationProcessorPath>
                             <groupId>com.github.auties00</groupId>
-                            <artifactId>protobuf-serialization-plugin</artifactId>
-                            <version>${protobuf.version}</version>
+                            <artifactId>daedalus-protobuf-processor</artifactId>
+                            <version>${daedalus.version}</version>
                         </annotationProcessorPath>
                         <annotationProcessorPath>
                             <groupId>org.openjdk.jmh</groupId>
                             <artifactId>jmh-generator-annprocess</artifactId>
-                            <version>1.37</version>
+                            <version>${jmh.version}</version>
                         </annotationProcessorPath>
                     </annotationProcessorPaths>
                 </configuration>
@@ -223,6 +208,9 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${maven.surefire.plugin.version}</version>
+                <configuration>
+                    <argLine>${libsignal.preview.argLine}</argLine>
+                </configuration>
                 <dependencies>
                     <dependency>
                         <groupId>org.junit.jupiter</groupId>
@@ -237,13 +225,13 @@
     <dependencies>
         <dependency>
             <groupId>com.github.auties00</groupId>
-            <artifactId>protobuf-base</artifactId>
-            <version>${protobuf.version}</version>
+            <artifactId>daedalus-protobuf-typesystem</artifactId>
+            <version>${daedalus.version}</version>
         </dependency>
         <dependency>
             <groupId>com.github.auties00</groupId>
-            <artifactId>protobuf-serialization-plugin</artifactId>
-            <version>${protobuf.version}</version>
+            <artifactId>daedalus-typesystem-jdk-support</artifactId>
+            <version>${daedalus.version}</version>
         </dependency>
         <dependency>
             <groupId>com.github.auties00</groupId>
@@ -265,13 +253,13 @@
         <dependency>
             <groupId>org.openjdk.jmh</groupId>
             <artifactId>jmh-core</artifactId>
-            <version>1.37</version>
+            <version>${jmh.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.openjdk.jmh</groupId>
             <artifactId>jmh-generator-annprocess</artifactId>
-            <version>1.37</version>
+            <version>${jmh.version}</version>
             <scope>test</scope>
         </dependency>
         <!--

@@ -18,8 +18,8 @@ import com.github.auties00.libsignal.SignalSessionCipher;
 import com.github.auties00.libsignal.groups.SignalGroupCipher;
 import com.github.auties00.libsignal.groups.SignalSenderKeyName;
 import com.github.auties00.libsignal.key.SignalIdentityKeyPair;
-import com.github.auties00.libsignal.key.SignalPreKeyPairBuilder;
-import com.github.auties00.libsignal.key.SignalSignedKeyPairBuilder;
+import com.github.auties00.libsignal.key.SignalPreKeyPairSpec;
+import com.github.auties00.libsignal.key.SignalSignedKeyPairSpec;
 import com.github.auties00.libsignal.protocol.SignalCiphertextMessage;
 import com.github.auties00.libsignal.protocol.SignalMessage;
 import com.github.auties00.libsignal.protocol.SignalPreKeyMessage;
@@ -101,13 +101,13 @@ public class SignalBenchmarks {
         );
 
         // Add keys to Bob's store
-        var preKey = new SignalPreKeyPairBuilder()
+        var preKey = SignalPreKeyPairSpec.of().newBuilder()
                 .id(bobPreKey.preKeyId())
                 .keyPair(bobPreKeyPair)
                 .build();
         bobSessionStore.addPreKey(preKey);
 
-        var signedPreKey = new SignalSignedKeyPairBuilder()
+        var signedPreKey = SignalSignedKeyPairSpec.of().newBuilder()
                 .id(22)
                 .keyPair(bobSignedPreKeyPair)
                 .signature(bobSignedPreKeySignature)

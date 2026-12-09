@@ -1,48 +1,39 @@
 package com.github.auties00.libsignal.groups.ratchet;
 
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
+import com.github.auties00.daedalus.protobuf.model.ProtobufFieldPresence;
+import com.github.auties00.daedalus.protobuf.model.ProtobufVersion;
 
 import java.util.Arrays;
-import java.util.Objects;
 
-@ProtobufMessage
-public final class SignalSenderMessageKey {
-    @ProtobufProperty(index = 1, type = ProtobufType.UINT32)
-    final int iteration;
-
-    @ProtobufProperty(index = 2, type = ProtobufType.BYTES)
-    final byte[] seed;
-
-    SignalSenderMessageKey(int iteration, byte[] seed) {
-        this.iteration = iteration;
-        this.seed = seed;
-    }
-
-    public int iteration() {
-        return iteration;
-    }
-
-    public byte[] seed() {
-        return seed;
-    }
-
+/**
+ * The seed of the keys of one group message.
+ *
+ * <p>Wire layout: {@code 1: uint32 iteration}, {@code 2: bytes seed}.
+ *
+ * @param iteration the iteration of the message
+ * @param seed      the seed the cipher key and IV are derived from
+ */
+@ProtobufMessage(version = ProtobufVersion.EDITION_2023)
+public record SignalSenderMessageKey(
+        @ProtobufMessage.Uint32Field(index = 1, fieldPresence = ProtobufFieldPresence.IMPLICIT)
+        int iteration,
+        @ProtobufMessage.BytesField(index = 2)
+        byte[] seed
+) {
     @Override
-    public boolean equals(Object obj) {
-        return obj == this || obj instanceof SignalSenderMessageKey that
-                && this.iteration == that.iteration &&
-                Arrays.equals(this.seed, that.seed);
+    public boolean equals(Object o) {
+        return o == this || o instanceof SignalSenderMessageKey that && SignalSenderMessageKeySpec.of().equals(this, that);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(iteration, Arrays.hashCode(seed));
+        return SignalSenderMessageKeySpec.of().hashCode(this);
     }
 
     @Override
     public String toString() {
-        return "SenderMessageKey[" +
+        return "SignalSenderMessageKey[" +
                 "iteration=" + iteration + ", " +
                 "seed=" + Arrays.toString(seed) + ']';
     }

@@ -1,31 +1,37 @@
 package com.github.auties00.libsignal.protocol;
 
 import com.github.auties00.curve25519.Curve25519;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufBuilderParameter;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
+import com.github.auties00.daedalus.protobuf.exception.ProtobufException;
+import com.github.auties00.daedalus.protobuf.io.reader.ProtobufBinaryReader;
+import com.github.auties00.daedalus.protobuf.io.writer.ProtobufBinaryWriter;
+import com.github.auties00.daedalus.typesystem.annotation.TypeBuilder;
 import com.github.auties00.libsignal.exception.SignalMalformedMessageException;
 import com.github.auties00.libsignal.key.SignalIdentityPrivateKey;
 import com.github.auties00.libsignal.key.SignalIdentityPublicKey;
-import it.auties.protobuf.annotation.ProtobufBuilder;
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
-import it.auties.protobuf.stream.ProtobufInputStream;
-import it.auties.protobuf.stream.ProtobufOutputStream;
 
 import java.util.Arrays;
 
-@ProtobufMessage(generateBuilder = false)
+/**
+ * A group message encrypted with a sender key.
+ *
+ * <p>Serialized form: one version byte, the protobuf body ({@code 1: uint32 id}, {@code 2: uint32 iteration},
+ * {@code 3: bytes cipherText}) and a 64-byte signature.
+ */
+@ProtobufMessage
 public final class SignalSenderKeyMessage extends SignalCiphertextMessage {
-    private static final Integer SIGNATURE_LENGTH = 64;
+    private static final int SIGNATURE_LENGTH = 64;
 
     private Integer version;
 
-    @ProtobufProperty(index = 1, type = ProtobufType.UINT32)
+    @ProtobufMessage.Uint32Field(index = 1)
     final Integer id;
 
-    @ProtobufProperty(index = 2, type = ProtobufType.UINT32)
+    @ProtobufMessage.Uint32Field(index = 2)
     final Integer iteration;
 
-    @ProtobufProperty(index = 3, type = ProtobufType.BYTES)
+    @ProtobufMessage.BytesField(index = 3)
     final byte[] cipherText;
 
     private byte[] signature;
@@ -37,23 +43,31 @@ public final class SignalSenderKeyMessage extends SignalCiphertextMessage {
         this.cipherText = cipherText;
     }
 
-    @ProtobufBuilder(className = "SignalSenderKeyMessageBuilder")
-    SignalSenderKeyMessage(Integer version, Integer id, Integer iteration, byte[] cipherText, SignalIdentityPrivateKey signaturePrivateKey) {
+    @TypeBuilder(name = "SignalSenderKeyMessageBuilder")
+    SignalSenderKeyMessage(@ProtobufBuilderParameter.Synthetic Integer version,
+                           @ProtobufBuilderParameter.Field(index = 1) Integer id,
+                           @ProtobufBuilderParameter.Field(index = 2) Integer iteration,
+                           @ProtobufBuilderParameter.Field(index = 3) byte[] cipherText,
+                           @ProtobufBuilderParameter.Synthetic SignalIdentityPrivateKey signaturePrivateKey) {
         this.version = version;
         this.id = id;
         this.iteration = iteration;
         this.cipherText = cipherText;
-        var messageLength = SignalSenderKeyMessageSpec.sizeOf(this);
-        var serialized = new byte[1 + messageLength];
-        serialized[0] = (byte) (version << 4 | CURRENT_VERSION);
-        SignalSenderKeyMessageSpec.encode(this, ProtobufOutputStream.toBytes(serialized, 1));
-        this.signature = Curve25519.sign(signaturePrivateKey.toEncodedPoint(), serialized);
+        try {
+            var messageLength = SignalSenderKeyMessageSpec.of().sizeOfProtobufBinary(this);
+            var serialized = new byte[1 + messageLength];
+            serialized[0] = (byte) (version << 4 | CURRENT_VERSION);
+            SignalSenderKeyMessageSpec.of().encodeProtobufBinary(this, ProtobufBinaryWriter.toBytes(serialized, 1));
+            this.signature = Curve25519.sign(signaturePrivateKey.toEncodedPoint(), serialized);
+        } catch (ProtobufException exception) {
+            throw new InternalError("Cannot serialize message", exception);
+        }
     }
 
     public static SignalSenderKeyMessage ofSerialized(byte[] serialized) {
         try {
             var signature = Arrays.copyOfRange(serialized, serialized.length - SIGNATURE_LENGTH, serialized.length);
-            var result = SignalSenderKeyMessageSpec.decode(ProtobufInputStream.fromBytes(serialized, 1, serialized.length - 1 - SIGNATURE_LENGTH));
+            var result = SignalSenderKeyMessageSpec.of().decodeProtobufBinary(ProtobufBinaryReader.fromBytes(serialized, 1, serialized.length - 1 - SIGNATURE_LENGTH));
             if (result.id == null || result.iteration == null || result.cipherText == null) {
                 throw new SignalMalformedMessageException("Incomplete message");
             }
@@ -63,7 +77,7 @@ public final class SignalSenderKeyMessage extends SignalCiphertextMessage {
             return result;
         } catch (SignalMalformedMessageException exception) {
             throw exception;
-        } catch (RuntimeException exception) {
+        } catch (ProtobufException | RuntimeException exception) {
             throw new SignalMalformedMessageException(exception);
         }
     }
@@ -84,18 +98,22 @@ public final class SignalSenderKeyMessage extends SignalCiphertextMessage {
 
     @Override
     byte[] serialize() {
-        var messageLength = SignalSenderKeyMessageSpec.sizeOf(this);
-        var serialized = new byte[1 + messageLength + SIGNATURE_LENGTH];
         if (version == null) {
             throw new InternalError();
         }
-        serialized[0] = (byte) (version << 4 | CURRENT_VERSION);
-        SignalSenderKeyMessageSpec.encode(this, ProtobufOutputStream.toBytes(serialized, 1));
         if (signature == null || signature.length != SIGNATURE_LENGTH) {
             throw new InternalError();
         }
-        System.arraycopy(signature, 0, serialized, 1 + messageLength, signature.length);
-        return serialized;
+        try {
+            var messageLength = SignalSenderKeyMessageSpec.of().sizeOfProtobufBinary(this);
+            var serialized = new byte[1 + messageLength + SIGNATURE_LENGTH];
+            serialized[0] = (byte) (version << 4 | CURRENT_VERSION);
+            SignalSenderKeyMessageSpec.of().encodeProtobufBinary(this, ProtobufBinaryWriter.toBytes(serialized, 1));
+            System.arraycopy(signature, 0, serialized, 1 + messageLength, signature.length);
+            return serialized;
+        } catch (ProtobufException exception) {
+            throw new InternalError("Cannot serialize message", exception);
+        }
     }
 
     public boolean verifySignature(SignalIdentityPublicKey key) {

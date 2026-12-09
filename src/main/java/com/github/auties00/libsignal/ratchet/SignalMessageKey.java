@@ -1,48 +1,51 @@
 package com.github.auties00.libsignal.ratchet;
 
-import com.github.auties00.libsignal.mixins.AesSecretKeySpecMixin;
-import com.github.auties00.libsignal.mixins.HmacSha256KeySpecMixin;
-import com.github.auties00.libsignal.mixins.IvParameterSpecMixin;
-import it.auties.protobuf.annotation.*;
-import it.auties.protobuf.model.ProtobufType;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
+import com.github.auties00.daedalus.protobuf.model.ProtobufFieldPresence;
+import com.github.auties00.daedalus.protobuf.model.ProtobufVersion;
+import com.github.auties00.daedalus.typesystem.jdk.support.javax.crypto.SecretKeyMixinSpec;
 
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import java.util.Arrays;
+import java.util.Objects;
 
-@ProtobufMessage
-public final class SignalMessageKey {
-    @ProtobufProperty(index = 1, type = ProtobufType.UINT32)
-    final int counter;
-
-    @ProtobufProperty(index = 2, type = ProtobufType.BYTES, mixins = AesSecretKeySpecMixin.class)
-    final SecretKeySpec cipherKey;
-
-    @ProtobufProperty(index = 3, type = ProtobufType.BYTES, mixins = HmacSha256KeySpecMixin.class)
-    final SecretKeySpec macKey;
-
-    @ProtobufProperty(index = 4, type = ProtobufType.BYTES, mixins = IvParameterSpecMixin.class)
-    final IvParameterSpec iv;
-
-    SignalMessageKey(int counter, SecretKeySpec cipherKey, SecretKeySpec macKey, IvParameterSpec iv) {
-        this.counter = counter;
-        this.cipherKey = cipherKey;
-        this.macKey = macKey;
-        this.iv = iv;
+/**
+ * The keys that encrypt and authenticate one message of a session.
+ *
+ * <p>Wire layout: {@code 1: uint32 counter}, {@code 2: bytes cipherKey}, {@code 3: bytes macKey},
+ * {@code 4: bytes iv}.
+ *
+ * @param counter   the index of the message in its chain
+ * @param cipherKey the AES-256 key
+ * @param macKey    the HMAC-SHA256 key
+ * @param iv        the AES-CBC initialization vector
+ */
+@ProtobufMessage(version = ProtobufVersion.EDITION_2023)
+public record SignalMessageKey(
+        @ProtobufMessage.Uint32Field(index = 1, fieldPresence = ProtobufFieldPresence.IMPLICIT)
+        int counter,
+        @ProtobufMessage.BytesField(index = 2)
+        @SecretKeyMixinSpec.Parameters(algorithm = "AES")
+        SecretKeySpec cipherKey,
+        @ProtobufMessage.BytesField(index = 3)
+        @SecretKeyMixinSpec.Parameters(algorithm = "HmacSHA256")
+        SecretKeySpec macKey,
+        @ProtobufMessage.BytesField(index = 4)
+        IvParameterSpec iv
+) {
+    // IvParameterSpec has identity equality, so the vector is compared by content
+    @Override
+    public boolean equals(Object o) {
+        return o == this || o instanceof SignalMessageKey that
+                && counter == that.counter
+                && Objects.equals(cipherKey, that.cipherKey)
+                && Objects.equals(macKey, that.macKey)
+                && Arrays.equals(iv == null ? null : iv.getIV(), that.iv == null ? null : that.iv.getIV());
     }
 
-    public int counter() {
-        return counter;
-    }
-
-    public SecretKeySpec cipherKey() {
-        return cipherKey;
-    }
-
-    public SecretKeySpec macKey() {
-        return macKey;
-    }
-
-    public IvParameterSpec iv() {
-        return iv;
+    @Override
+    public int hashCode() {
+        return Objects.hash(counter, cipherKey, macKey, iv == null ? 0 : Arrays.hashCode(iv.getIV()));
     }
 }

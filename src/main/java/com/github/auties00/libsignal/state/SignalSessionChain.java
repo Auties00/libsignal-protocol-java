@@ -1,131 +1,93 @@
 package com.github.auties00.libsignal.state;
 
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
 import com.github.auties00.libsignal.key.SignalIdentityPrivateKey;
 import com.github.auties00.libsignal.key.SignalIdentityPublicKey;
 import com.github.auties00.libsignal.ratchet.SignalChainKey;
 import com.github.auties00.libsignal.ratchet.SignalMessageKey;
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 
+/**
+ * A sending or receiving chain of a session.
+ *
+ * <p>Instances are immutable: the {@code with*} methods return a copy with the change applied.
+ *
+ * <p>Wire layout: {@code 1: bytes senderRatchetKey}, {@code 2: bytes senderRatchetKeyPrivate},
+ * {@code 3: repeated SignalMessageKey messageKeys}, {@code 4: SignalChainKey chainKey}.
+ *
+ * @param senderRatchetKey        the ratchet public key of the chain
+ * @param senderRatchetKeyPrivate the ratchet private key of a sending chain, or {@code null} for a receiving chain
+ * @param messageKeys             the unused message keys of a receiving chain, oldest first, at most
+ *                                {@value #MAX_MESSAGE_KEYS}
+ * @param chainKey                the chain key that derives the next message key
+ */
 @ProtobufMessage
-public final class SignalSessionChain implements Cloneable{
-    @ProtobufProperty(index = 1, type = ProtobufType.BYTES)
-    final SignalIdentityPublicKey senderRatchetKey;
+public record SignalSessionChain(
+        @ProtobufMessage.BytesField(index = 1)
+        SignalIdentityPublicKey senderRatchetKey,
+        @ProtobufMessage.BytesField(index = 2)
+        SignalIdentityPrivateKey senderRatchetKeyPrivate,
+        @ProtobufMessage.MessageField(index = 3)
+        List<SignalMessageKey> messageKeys,
+        @ProtobufMessage.MessageField(index = 4)
+        SignalChainKey chainKey
+) {
+    public static final int MAX_MESSAGE_KEYS = 2000;
 
-    @ProtobufProperty(index = 2, type = ProtobufType.BYTES)
-    final SignalIdentityPrivateKey senderRatchetKeyPrivate;
-
-    @ProtobufProperty(index = 4, type = ProtobufType.MESSAGE)
-    SignalChainKey chainKey;
-
-    @ProtobufProperty(index = 3, type = ProtobufType.MESSAGE)
-    final MessageKeys messageKeys;
-
-    SignalSessionChain(SignalIdentityPublicKey senderRatchetKey, SignalIdentityPrivateKey senderRatchetKeyPrivate, SignalChainKey chainKey, MessageKeys messageKeys) {
-        this.senderRatchetKey = senderRatchetKey;
-        this.senderRatchetKeyPrivate = senderRatchetKeyPrivate;
-        this.chainKey = chainKey;
-        this.messageKeys = messageKeys;
+    public SignalSessionChain {
+        messageKeys = messageKeys == null ? List.of() : List.copyOf(messageKeys);
     }
 
-    public SignalIdentityPublicKey senderRatchetKey() {
-        return senderRatchetKey;
-    }
-
-    public SignalIdentityPrivateKey senderRatchetKeyPrivate() {
-        return senderRatchetKeyPrivate;
-    }
-
-    public SignalChainKey chainKey() {
-        return chainKey;
-    }
-
-    public void setChainKey(SignalChainKey chainKey) {
-        this.chainKey = chainKey;
+    public SignalSessionChain(SignalIdentityPublicKey senderRatchetKey, SignalIdentityPrivateKey senderRatchetKeyPrivate, SignalChainKey chainKey) {
+        this(senderRatchetKey, senderRatchetKeyPrivate, List.of(), chainKey);
     }
 
     public boolean hasMessageKey(int index) {
-        return messageKeys.contains(index);
+        return findMessageKey(index).isPresent();
     }
 
-    public void addMessageKey(SignalMessageKey senderMessageKey) {
-        messageKeys.add(senderMessageKey);
-    }
-
-    public Optional<SignalMessageKey> removeMessageKey(int index) {
-        return messageKeys.remove(index);
-    }
-
-    public SequencedCollection<? extends SignalMessageKey> messageKeys() {
-        return messageKeys.values();
-    }
-
-    public void setMessageKeys(SequencedCollection<? extends SignalMessageKey> messageKeys) {
-        this.messageKeys.clear();
-        this.messageKeys.addAll(messageKeys);
-    }
-
-    @Override
-    public SignalSessionChain clone() {
-        return new SignalSessionChain(
-                senderRatchetKey,
-                senderRatchetKeyPrivate,
-                chainKey,
-                new MessageKeys(messageKeys)
-        );
-    }
-
-    static final class MessageKeys extends AbstractCollection<SignalMessageKey> {
-        private static final int MAX_MESSAGE_KEYS = 2000;
-
-        private final SequencedMap<Integer, SignalMessageKey> backing;
-
-        public MessageKeys() {
-            this.backing = new LinkedHashMap<>(MAX_MESSAGE_KEYS, 0.75F, true);
-        }
-
-        public MessageKeys(MessageKeys messageKeys) {
-            this.backing = new LinkedHashMap<>(messageKeys.backing);
-        }
-
-        public Optional<SignalMessageKey> remove(int index) {
-            return Optional.ofNullable(backing.remove(index));
-        }
-
-        public boolean contains(int index) {
-            return backing.get(index) != null;
-        }
-
-        @Override
-        public void clear() {
-            backing.clear();
-        }
-
-        @Override
-        public boolean add(SignalMessageKey senderKeyState) {
-            if (backing.size() == MAX_MESSAGE_KEYS) {
-                backing.pollFirstEntry();
+    public Optional<SignalMessageKey> findMessageKey(int index) {
+        for (var messageKey : messageKeys) {
+            if (messageKey.counter() == index) {
+                return Optional.of(messageKey);
             }
-
-            backing.put(senderKeyState.counter(), senderKeyState);
-            return true;
         }
+        return Optional.empty();
+    }
 
-        @Override
-        public Iterator<SignalMessageKey> iterator() {
-            return backing.sequencedValues().iterator();
-        }
+    public SignalSessionChain withChainKey(SignalChainKey chainKey) {
+        return new SignalSessionChain(senderRatchetKey, senderRatchetKeyPrivate, messageKeys, chainKey);
+    }
 
-        @Override
-        public int size() {
-            return backing.size();
-        }
+    public SignalSessionChain withMessageKey(SignalMessageKey messageKey) {
+        return withMessageKeys(List.of(messageKey));
+    }
 
-        public SequencedCollection<? extends SignalMessageKey> values() {
-            return Collections.unmodifiableSequencedCollection(backing.sequencedValues());
+    // Each key replaces one with the same counter and goes last; the oldest key is dropped when the chain is full
+    public SignalSessionChain withMessageKeys(List<SignalMessageKey> added) {
+        if (added.isEmpty()) {
+            return this;
         }
+        var keys = new ArrayList<>(messageKeys);
+        for (var messageKey : added) {
+            if (keys.size() == MAX_MESSAGE_KEYS) {
+                keys.removeFirst();
+            }
+            var counter = messageKey.counter();
+            keys.removeIf(existing -> existing.counter() == counter);
+            keys.add(messageKey);
+        }
+        return new SignalSessionChain(senderRatchetKey, senderRatchetKeyPrivate, keys, chainKey);
+    }
+
+    public SignalSessionChain withoutMessageKey(int index) {
+        var keys = new ArrayList<>(messageKeys);
+        if (!keys.removeIf(existing -> existing.counter() == index)) {
+            return this;
+        }
+        return new SignalSessionChain(senderRatchetKey, senderRatchetKeyPrivate, keys, chainKey);
     }
 }

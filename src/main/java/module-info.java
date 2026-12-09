@@ -1,6 +1,6 @@
 module com.github.auties00.libsignal {
     requires com.github.auties00.curve25519;
-    requires it.auties.protobuf.base;
+    requires transitive com.github.auties00.daedalus.protobuf.typesystem;
 
     exports com.github.auties00.libsignal;
     exports com.github.auties00.libsignal.devices;

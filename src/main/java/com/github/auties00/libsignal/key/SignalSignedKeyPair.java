@@ -1,28 +1,34 @@
 package com.github.auties00.libsignal.key;
 
 import com.github.auties00.curve25519.Curve25519;
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
+import com.github.auties00.daedalus.protobuf.model.ProtobufFieldPresence;
+import com.github.auties00.daedalus.protobuf.model.ProtobufVersion;
 
 import java.util.Arrays;
 import java.util.Objects;
 
-@ProtobufMessage
-public final class SignalSignedKeyPair implements SignalKeyPair {
-    @ProtobufProperty(index = 1, type = ProtobufType.INT32)
-    final int id;
-
-    @ProtobufProperty(index = 2, type = ProtobufType.MESSAGE)
-    final SignalIdentityKeyPair keyPair;
-
-    @ProtobufProperty(index = 3, type = ProtobufType.BYTES)
-    final byte[] signature;
-
-    SignalSignedKeyPair(int id, SignalIdentityKeyPair keyPair, byte[] signature) {
-        this.id = id;
-        this.keyPair = Objects.requireNonNull(keyPair, "keyPair cannot be null");
-        this.signature = Objects.requireNonNull(signature, "signature cannot be null");
+/**
+ * A signed pre-key: a key pair whose serialized public key is signed by the identity key.
+ *
+ * <p>Wire layout: {@code 1: int32 id}, {@code 2: SignalIdentityKeyPair keyPair}, {@code 3: bytes signature}.
+ *
+ * @param id        the signed pre-key id
+ * @param keyPair   the key pair, never {@code null}
+ * @param signature the signature of the serialized public key, never {@code null}
+ */
+@ProtobufMessage(version = ProtobufVersion.EDITION_2023)
+public record SignalSignedKeyPair(
+        @ProtobufMessage.Int32Field(index = 1, fieldPresence = ProtobufFieldPresence.IMPLICIT)
+        int id,
+        @ProtobufMessage.MessageField(index = 2)
+        SignalIdentityKeyPair keyPair,
+        @ProtobufMessage.BytesField(index = 3)
+        byte[] signature
+) implements SignalKeyPair {
+    public SignalSignedKeyPair {
+        Objects.requireNonNull(keyPair, "keyPair cannot be null");
+        Objects.requireNonNull(signature, "signature cannot be null");
     }
 
     public static SignalSignedKeyPair of(int id, SignalIdentityKeyPair signatureKey) {
@@ -43,29 +49,14 @@ public final class SignalSignedKeyPair implements SignalKeyPair {
         return keyPair.privateKey();
     }
 
-    public int id() {
-        return id;
-    }
-
-    public SignalIdentityKeyPair keyPair() {
-        return keyPair;
-    }
-
-    public byte[] signature() {
-        return signature;
-    }
-
     @Override
     public boolean equals(Object o) {
-        return o instanceof SignalSignedKeyPair that
-                && id == that.id
-                && Objects.equals(keyPair, that.keyPair)
-                && Objects.deepEquals(signature, that.signature);
+        return o == this || o instanceof SignalSignedKeyPair that && SignalSignedKeyPairSpec.of().equals(this, that);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, keyPair, Arrays.hashCode(signature));
+        return SignalSignedKeyPairSpec.of().hashCode(this);
     }
 
     @Override
@@ -75,5 +66,4 @@ public final class SignalSignedKeyPair implements SignalKeyPair {
                 "keyPair=" + keyPair + ", " +
                 "signature=" + Arrays.toString(signature) + ']';
     }
-
 }

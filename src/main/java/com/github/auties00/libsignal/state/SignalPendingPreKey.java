@@ -1,52 +1,24 @@
 package com.github.auties00.libsignal.state;
 
-
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
 import com.github.auties00.libsignal.key.SignalIdentityPublicKey;
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
 
-import java.util.Objects;
-
+/**
+ * The pre-keys of a session this side initiated and the other side has not yet answered.
+ *
+ * <p>Wire layout: {@code 1: uint32 preKeyId}, {@code 2: bytes baseKey}, {@code 3: int32 signedKeyId}.
+ *
+ * @param preKeyId    the one-time pre-key id, or {@code null} when the bundle had none
+ * @param baseKey     the base key this side generated
+ * @param signedKeyId the signed pre-key id
+ */
 @ProtobufMessage
-public final class SignalPendingPreKey {
-    @ProtobufProperty(index = 1, type = ProtobufType.UINT32)
-    final Integer preKeyId;
-
-    @ProtobufProperty(index = 2, type = ProtobufType.BYTES)
-    final SignalIdentityPublicKey baseKey;
-
-    @ProtobufProperty(index = 3, type = ProtobufType.INT32)
-    final Integer signedKeyId;
-
-    SignalPendingPreKey(Integer preKeyId, SignalIdentityPublicKey baseKey, Integer signedKeyId) {
-        this.preKeyId = preKeyId;
-        this.baseKey = baseKey;
-        this.signedKeyId = signedKeyId;
-    }
-
-    public Integer preKeyId() {
-        return preKeyId;
-    }
-
-    public SignalIdentityPublicKey baseKey() {
-        return baseKey;
-    }
-
-    public Integer signedKeyId() {
-        return signedKeyId;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        return o instanceof SignalPendingPreKey that
-                && Objects.equals(preKeyId, that.preKeyId)
-                && Objects.equals(baseKey, that.baseKey)
-                && Objects.equals(signedKeyId, that.signedKeyId);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(preKeyId, baseKey, signedKeyId);
-    }
+public record SignalPendingPreKey(
+        @ProtobufMessage.Uint32Field(index = 1)
+        Integer preKeyId,
+        @ProtobufMessage.BytesField(index = 2)
+        SignalIdentityPublicKey baseKey,
+        @ProtobufMessage.Int32Field(index = 3)
+        Integer signedKeyId
+) {
 }

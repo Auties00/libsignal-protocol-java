@@ -1,21 +1,29 @@
 package com.github.auties00.libsignal.key;
 
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
 
 import java.util.Objects;
 
+/**
+ * A Curve25519 key pair.
+ *
+ * <p>The private key is {@code null} for a pair that only carries a public key, such as the signature key of a
+ * sender key state received from another device.
+ *
+ * <p>Wire layout: {@code 1: bytes publicKey} (33 bytes, type-prefixed), {@code 2: bytes privateKey} (32 bytes).
+ *
+ * @param publicKey  the public key, never {@code null}
+ * @param privateKey the private key, or {@code null} when unknown
+ */
 @ProtobufMessage
 public record SignalIdentityKeyPair(
-        @ProtobufProperty(index = 1, type = ProtobufType.BYTES)
+        @ProtobufMessage.BytesField(index = 1)
         SignalIdentityPublicKey publicKey,
-        @ProtobufProperty(index = 2, type = ProtobufType.BYTES)
+        @ProtobufMessage.BytesField(index = 2)
         SignalIdentityPrivateKey privateKey
 ) implements SignalKeyPair {
-    public SignalIdentityKeyPair(SignalIdentityPublicKey publicKey, SignalIdentityPrivateKey privateKey) {
-        this.publicKey = Objects.requireNonNull(publicKey, "publicKey cannot be null");
-        this.privateKey = privateKey;
+    public SignalIdentityKeyPair {
+        Objects.requireNonNull(publicKey, "publicKey cannot be null");
     }
 
     public SignalIdentityKeyPair(SignalIdentityPublicKey publicKey) {

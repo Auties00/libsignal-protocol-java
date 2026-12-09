@@ -1,11 +1,11 @@
 package com.github.auties00.libsignal.groups;
 
 import com.github.auties00.libsignal.SignalProtocolAddress;
-import it.auties.protobuf.annotation.ProtobufDeserializer;
-import it.auties.protobuf.annotation.ProtobufSerializer;
+import com.github.auties00.daedalus.typesystem.annotation.TypeDeserializer;
+import com.github.auties00.daedalus.typesystem.annotation.TypeSerializer;
 
 public record SignalSenderKeyName(String groupId, SignalProtocolAddress sender) {
-    @ProtobufDeserializer
+    @TypeDeserializer
     public static SignalSenderKeyName of(String serialized) {
         var split = serialized.split("::", 3);
         var groupJid = split[0];
@@ -13,7 +13,7 @@ public record SignalSenderKeyName(String groupId, SignalProtocolAddress sender) 
         return new SignalSenderKeyName(groupJid, address);
     }
 
-    @ProtobufSerializer
+    @TypeSerializer
     @Override
     public String toString() {
         return "%s::%s::%s".formatted(groupId, sender.name(), sender.id());

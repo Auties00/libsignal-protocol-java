@@ -1,31 +1,38 @@
 package com.github.auties00.libsignal.protocol;
 
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufBuilderParameter;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
+import com.github.auties00.daedalus.protobuf.exception.ProtobufException;
+import com.github.auties00.daedalus.protobuf.io.reader.ProtobufBinaryReader;
+import com.github.auties00.daedalus.protobuf.io.writer.ProtobufBinaryWriter;
+import com.github.auties00.daedalus.typesystem.annotation.TypeBuilder;
+import com.github.auties00.daedalus.typesystem.jdk.support.javax.crypto.SecretKeyMixinSpec;
 import com.github.auties00.libsignal.exception.SignalMalformedMessageException;
 import com.github.auties00.libsignal.key.SignalIdentityPublicKey;
-import com.github.auties00.libsignal.mixins.AesSecretKeySpecMixin;
-import it.auties.protobuf.annotation.ProtobufBuilder;
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
-import it.auties.protobuf.stream.ProtobufInputStream;
-import it.auties.protobuf.stream.ProtobufOutputStream;
 
 import javax.crypto.spec.SecretKeySpec;
 
-@ProtobufMessage(generateBuilder = false)
+/**
+ * The message that shares a sender key with the members of a group.
+ *
+ * <p>Serialized form: one version byte and the protobuf body ({@code 1: uint32 id}, {@code 2: uint32 iteration},
+ * {@code 3: bytes chainKey}, {@code 4: bytes signatureKey}).
+ */
+@ProtobufMessage
 public final class SignalSenderKeyDistributionMessage extends SignalCiphertextMessage {
     private Integer version;
 
-    @ProtobufProperty(index = 1, type = ProtobufType.UINT32)
+    @ProtobufMessage.Uint32Field(index = 1)
     final Integer id;
 
-    @ProtobufProperty(index = 2, type = ProtobufType.UINT32)
+    @ProtobufMessage.Uint32Field(index = 2)
     final Integer iteration;
 
-    @ProtobufProperty(index = 3, type = ProtobufType.BYTES, mixins = AesSecretKeySpecMixin.class)
+    @ProtobufMessage.BytesField(index = 3)
+    @SecretKeyMixinSpec.Parameters(algorithm = "AES")
     final SecretKeySpec chainKey;
 
-    @ProtobufProperty(index = 4, type = ProtobufType.BYTES)
+    @ProtobufMessage.BytesField(index = 4)
     final SignalIdentityPublicKey signatureKey;
 
     SignalSenderKeyDistributionMessage(Integer id, Integer iteration, SecretKeySpec chainKey, SignalIdentityPublicKey signatureKey) {
@@ -36,8 +43,12 @@ public final class SignalSenderKeyDistributionMessage extends SignalCiphertextMe
         this.signatureKey = signatureKey;
     }
 
-    @ProtobufBuilder(className = "SignalSenderKeyDistributionMessageBuilder")
-    SignalSenderKeyDistributionMessage(Integer version, Integer id, Integer iteration, SecretKeySpec chainKey, SignalIdentityPublicKey signatureKey) {
+    @TypeBuilder(name = "SignalSenderKeyDistributionMessageBuilder")
+    SignalSenderKeyDistributionMessage(@ProtobufBuilderParameter.Synthetic Integer version,
+                                       @ProtobufBuilderParameter.Field(index = 1) Integer id,
+                                       @ProtobufBuilderParameter.Field(index = 2) Integer iteration,
+                                       @ProtobufBuilderParameter.Field(index = 3) SecretKeySpec chainKey,
+                                       @ProtobufBuilderParameter.Field(index = 4) SignalIdentityPublicKey signatureKey) {
         this.version = version;
         this.id = id;
         this.iteration = iteration;
@@ -47,7 +58,7 @@ public final class SignalSenderKeyDistributionMessage extends SignalCiphertextMe
 
     public static SignalSenderKeyDistributionMessage ofSerialized(byte[] serialized) {
         try {
-            var result = SignalSenderKeyDistributionMessageSpec.decode(ProtobufInputStream.fromBytes(serialized, 1, serialized.length - 1));
+            var result = SignalSenderKeyDistributionMessageSpec.of().decodeProtobufBinary(ProtobufBinaryReader.fromBytes(serialized, 1, serialized.length - 1));
             if (result.id == null || result.iteration == null || result.chainKey == null || result.signatureKey == null) {
                 throw new SignalMalformedMessageException("Incomplete message");
             }
@@ -56,7 +67,7 @@ public final class SignalSenderKeyDistributionMessage extends SignalCiphertextMe
             return result;
         } catch (SignalMalformedMessageException exception) {
             throw exception;
-        } catch (RuntimeException exception) {
+        } catch (ProtobufException | RuntimeException exception) {
             throw new SignalMalformedMessageException(exception);
         }
     }
@@ -77,13 +88,17 @@ public final class SignalSenderKeyDistributionMessage extends SignalCiphertextMe
 
     @Override
     byte[] serialize() {
-        var serialized = new byte[1 + SignalSenderKeyDistributionMessageSpec.sizeOf(this)];
         if (version == null) {
             throw new InternalError();
         }
-        serialized[0] = (byte) (version << 4 | CURRENT_VERSION);
-        SignalSenderKeyDistributionMessageSpec.encode(this, ProtobufOutputStream.toBytes(serialized, 1));
-        return serialized;
+        try {
+            var serialized = new byte[1 + SignalSenderKeyDistributionMessageSpec.of().sizeOfProtobufBinary(this)];
+            serialized[0] = (byte) (version << 4 | CURRENT_VERSION);
+            SignalSenderKeyDistributionMessageSpec.of().encodeProtobufBinary(this, ProtobufBinaryWriter.toBytes(serialized, 1));
+            return serialized;
+        } catch (ProtobufException exception) {
+            throw new InternalError("Cannot serialize message", exception);
+        }
     }
 
     public Integer id() {

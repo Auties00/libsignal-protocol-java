@@ -22,8 +22,12 @@ public class InMemorySignalProtocolStore implements SignalProtocolStore {
     private final Map<SignalProtocolAddress, SignalIdentityPublicKey> trustedIdentities;
 
     public InMemorySignalProtocolStore() {
-        this.registrationId = ThreadLocalRandom.current().nextInt(16380) + 1;
-        this.identityKeyPair = SignalIdentityKeyPair.random();
+        this(ThreadLocalRandom.current().nextInt(16380) + 1, SignalIdentityKeyPair.random());
+    }
+
+    public InMemorySignalProtocolStore(int registrationId, SignalIdentityKeyPair identityKeyPair) {
+        this.registrationId = registrationId;
+        this.identityKeyPair = identityKeyPair;
         this.sessions = new HashMap<>();
         this.senderKeys = new HashMap<>();
         this.signedPreKeys = new HashMap<>();

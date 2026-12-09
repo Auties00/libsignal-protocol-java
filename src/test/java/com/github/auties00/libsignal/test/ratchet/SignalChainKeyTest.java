@@ -1,6 +1,6 @@
 package com.github.auties00.libsignal.test.ratchet;
 
-import com.github.auties00.libsignal.ratchet.SignalChainKeyBuilder;
+import com.github.auties00.libsignal.ratchet.SignalChainKeySpec;
 import org.junit.jupiter.api.Test;
 
 import javax.crypto.Mac;
@@ -47,7 +47,7 @@ public class SignalChainKeyTest {
 
         var mac = Mac.getInstance("HmacSHA256");
         var sessionVersion = 2;
-        var chainKey = new SignalChainKeyBuilder()
+        var chainKey = SignalChainKeySpec.of().newBuilder()
                 .index(0)
                 .key(new SecretKeySpec(seed, "AES"))
                 .build();
@@ -104,7 +104,7 @@ public class SignalChainKeyTest {
 
         var mac = Mac.getInstance("HmacSHA256");
         var sessionVersion = 3;
-        var chainKey = new SignalChainKeyBuilder()
+        var chainKey = SignalChainKeySpec.of().newBuilder()
                 .index(0)
                 .key(new SecretKeySpec(seed, "AES"))
                 .build();

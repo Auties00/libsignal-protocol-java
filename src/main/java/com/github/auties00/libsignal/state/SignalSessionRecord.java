@@ -1,89 +1,110 @@
 package com.github.auties00.libsignal.state;
 
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
 
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
-
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedList;
-import java.util.SequencedCollection;
+import java.util.List;
+import java.util.Objects;
 
+/**
+ * A session with a remote device: its current state and the states it replaced.
+ *
+ * <p>Instances are immutable: the {@code with*} methods return a copy with the change applied.
+ *
+ * <p>Wire layout: {@code 1: SignalSessionState sessionState}, {@code 2: repeated SignalSessionState previousStates}.
+ *
+ * @param sessionState   the current state, blank for a session that was never initialized
+ * @param previousStates the states the current one replaced, most recent first, at most
+ *                       {@value #ARCHIVED_STATES_MAX_LENGTH}
+ */
 @ProtobufMessage
-public final class SignalSessionRecord {
-    private static final int ARCHIVED_STATES_MAX_LENGTH = 40;
+public record SignalSessionRecord(
+        @ProtobufMessage.MessageField(index = 1)
+        SignalSessionState sessionState,
+        @ProtobufMessage.MessageField(index = 2)
+        List<SignalSessionState> previousStates
+) {
+    public static final int ARCHIVED_STATES_MAX_LENGTH = 40;
 
-    @ProtobufProperty(index = 1, type = ProtobufType.MESSAGE)
-    SignalSessionState sessionState;
-
-    @ProtobufProperty(index = 2, type = ProtobufType.MESSAGE)
-    final SequencedCollection<SignalSessionState> previousStates;
-
-    private boolean fresh;
-
-    SignalSessionRecord(SignalSessionState sessionState, SequencedCollection<SignalSessionState> previousStates) {
-        this.sessionState = sessionState;
-        this.previousStates = previousStates;
-        this.fresh = false;
+    public SignalSessionRecord {
+        sessionState = sessionState == null ? new SignalSessionState() : sessionState;
+        previousStates = previousStates == null ? List.of() : List.copyOf(previousStates);
     }
 
+    /**
+     * Constructs a record whose current state is blank and that has no previous state.
+     */
     public SignalSessionRecord() {
-        this.sessionState = new SignalSessionState();
-        this.previousStates = new LinkedList<>();
-        this.fresh = true;
+        this(new SignalSessionState(), List.of());
+    }
+
+    /**
+     * Constructs a record with {@code sessionState} as its current state and no previous state.
+     *
+     * @param sessionState the current state
+     */
+    public SignalSessionRecord(SignalSessionState sessionState) {
+        this(sessionState, List.of());
     }
 
     public boolean hasSessionState(int version, byte[] aliceBaseKey) {
-        if (sessionState.sessionVersion() == version && Arrays.equals(aliceBaseKey, sessionState.baseKey())) {
+        if (sessionState.sessionVersionOrDefault() == version && Arrays.equals(aliceBaseKey, sessionState.baseKey())) {
             return true;
         }
 
         return previousStates.stream()
-                .anyMatch(state -> state.sessionVersion() == version
+                .anyMatch(state -> state.sessionVersionOrDefault() == version
                         && Arrays.equals(aliceBaseKey, state.baseKey()));
     }
 
-    public SignalSessionState sessionState() {
-        return sessionState;
-    }
-
-    public SequencedCollection<SignalSessionState> previousSessionStates() {
-        return Collections.unmodifiableSequencedCollection(previousStates);
-    }
-
-    public void removePreviousSessionStates() {
-        previousStates.clear();
-    }
-
+    /**
+     * {@return whether the record holds no session yet: its current state is blank and it has no previous state}
+     *
+     * <p>A fresh record is initialized in place, without archiving its blank state.
+     */
     public boolean isFresh() {
-        return fresh;
+        return previousStates.isEmpty() && sessionState.isBlank();
     }
 
-    public void setFresh(boolean fresh) {
-        this.fresh = fresh;
-    }
-
-    public void archiveCurrentState() {
-        this.previousStates.addFirst(sessionState);
-        this.sessionState = new SignalSessionState();
-        if (previousStates.size() > ARCHIVED_STATES_MAX_LENGTH) {
-            previousStates.removeLast();
+    /**
+     * {@return a copy whose current state is blank and whose previous states start with the current one}
+     */
+    public SignalSessionRecord withArchivedCurrentState() {
+        var states = new ArrayList<SignalSessionState>(previousStates.size() + 1);
+        states.add(sessionState);
+        states.addAll(previousStates);
+        if (states.size() > ARCHIVED_STATES_MAX_LENGTH) {
+            states.removeLast();
         }
+        return new SignalSessionRecord(new SignalSessionState(), states);
     }
 
-    public void promoteState(SignalSessionState promotedState) {
-        if(!this.previousStates.remove(promotedState)) {
-            throw new IllegalStateException("Promoted state is not in the previous states");
+    /**
+     * Returns a copy where the previous state at {@code index} is replaced by {@code promotedState}, which becomes
+     * the current state, and the current state becomes the most recent previous state.
+     *
+     * @param index         the position of the previous state to promote
+     * @param promotedState the state that replaces it
+     * @return the copy
+     * @throws IndexOutOfBoundsException if {@code index} is not the position of a previous state
+     */
+    public SignalSessionRecord withPromotedState(int index, SignalSessionState promotedState) {
+        Objects.requireNonNull(promotedState, "promotedState cannot be null");
+        var states = new ArrayList<>(previousStates);
+        states.remove(index);
+        states.addFirst(sessionState);
+        if (states.size() > ARCHIVED_STATES_MAX_LENGTH) {
+            states.removeLast();
         }
-        this.previousStates.addFirst(sessionState);
-        this.sessionState = promotedState;
-        if (previousStates.size() > ARCHIVED_STATES_MAX_LENGTH) {
-            previousStates.removeLast();
-        }
+        return new SignalSessionRecord(promotedState, states);
     }
 
-    public void setState(SignalSessionState sessionState) {
-        this.sessionState = sessionState;
+    public SignalSessionRecord withSessionState(SignalSessionState sessionState) {
+        return new SignalSessionRecord(sessionState, previousStates);
+    }
+
+    public SignalSessionRecord withoutPreviousStates() {
+        return new SignalSessionRecord(sessionState, List.of());
     }
 }

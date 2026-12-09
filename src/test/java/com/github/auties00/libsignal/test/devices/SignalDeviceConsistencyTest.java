@@ -6,7 +6,6 @@ import com.github.auties00.libsignal.devices.SignalDeviceConsistencySignature;
 import com.github.auties00.libsignal.key.SignalIdentityKeyPair;
 import com.github.auties00.libsignal.key.SignalIdentityPublicKey;
 import com.github.auties00.libsignal.protocol.SignalDeviceConsistencyMessage;
-import com.github.auties00.libsignal.protocol.SignalDeviceConsistencyMessageBuilder;
 import com.github.auties00.libsignal.protocol.SignalDeviceConsistencyMessageSpec;
 import org.junit.jupiter.api.Test;
 
@@ -41,22 +40,22 @@ public class SignalDeviceConsistencyTest {
         assertArrayEquals(deviceOneCommitment.toSerialized(), deviceTwoCommitment.toSerialized());
         assertArrayEquals(deviceTwoCommitment.toSerialized(), deviceThreeCommitment.toSerialized());
 
-        var deviceOneMessage = new SignalDeviceConsistencyMessageBuilder()
+        var deviceOneMessage = SignalDeviceConsistencyMessageSpec.of().newSignalDeviceConsistencyMessageBuilder()
                 .commitment(deviceOneCommitment)
                 .identityKeyPair(deviceOne)
                 .build();
-        var deviceTwoMessage = new SignalDeviceConsistencyMessageBuilder()
+        var deviceTwoMessage = SignalDeviceConsistencyMessageSpec.of().newSignalDeviceConsistencyMessageBuilder()
                 .commitment(deviceTwoCommitment)
                 .identityKeyPair(deviceTwo)
                 .build();
-        var deviceThreeMessage = new SignalDeviceConsistencyMessageBuilder()
+        var deviceThreeMessage = SignalDeviceConsistencyMessageSpec.of().newSignalDeviceConsistencyMessageBuilder()
                 .commitment(deviceThreeCommitment)
                 .identityKeyPair(deviceThree)
                 .build();
 
-        var receivedDeviceOneMessage = SignalDeviceConsistencyMessage.ofSerialized(SignalDeviceConsistencyMessageSpec.encode(deviceOneMessage), deviceOneCommitment, deviceOne);
-        var receivedDeviceTwoMessage = SignalDeviceConsistencyMessage.ofSerialized(SignalDeviceConsistencyMessageSpec.encode(deviceTwoMessage), deviceTwoCommitment, deviceTwo);
-        var receivedDeviceThreeMessage = SignalDeviceConsistencyMessage.ofSerialized(SignalDeviceConsistencyMessageSpec.encode(deviceThreeMessage), deviceThreeCommitment, deviceThree);
+        var receivedDeviceOneMessage = SignalDeviceConsistencyMessage.ofSerialized(deviceOneMessage.toSerialized(), deviceOneCommitment, deviceOne);
+        var receivedDeviceTwoMessage = SignalDeviceConsistencyMessage.ofSerialized(deviceTwoMessage.toSerialized(), deviceTwoCommitment, deviceTwo);
+        var receivedDeviceThreeMessage = SignalDeviceConsistencyMessage.ofSerialized(deviceThreeMessage.toSerialized(), deviceThreeCommitment, deviceThree);
 
         assertArrayEquals(deviceOneMessage.signature().vrfOutput(), receivedDeviceOneMessage.signature().vrfOutput());
         assertArrayEquals(deviceTwoMessage.signature().vrfOutput(), receivedDeviceTwoMessage.signature().vrfOutput());

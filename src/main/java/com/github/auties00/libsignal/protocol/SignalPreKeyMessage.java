@@ -1,36 +1,43 @@
 package com.github.auties00.libsignal.protocol;
 
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufBuilderParameter;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
+import com.github.auties00.daedalus.protobuf.exception.ProtobufException;
+import com.github.auties00.daedalus.protobuf.io.reader.ProtobufBinaryReader;
+import com.github.auties00.daedalus.protobuf.io.writer.ProtobufBinaryWriter;
+import com.github.auties00.daedalus.typesystem.annotation.TypeBuilder;
 import com.github.auties00.libsignal.exception.SignalMalformedMessageException;
 import com.github.auties00.libsignal.key.SignalIdentityPublicKey;
-import it.auties.protobuf.annotation.ProtobufBuilder;
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
-import it.auties.protobuf.stream.ProtobufInputStream;
-import it.auties.protobuf.stream.ProtobufOutputStream;
 
 import java.util.OptionalInt;
 
-@ProtobufMessage(generateBuilder = false)
+/**
+ * The first message of a session, carrying the pre-keys it was established with.
+ *
+ * <p>Serialized form: one version byte and the protobuf body ({@code 1: uint32 preKeyId}, {@code 2: bytes baseKey},
+ * {@code 3: bytes identityKey}, {@code 4: bytes serializedSignalMessage}, {@code 5: uint32 registrationId},
+ * {@code 6: uint32 signedPreKeyId}).
+ */
+@ProtobufMessage
 public final class SignalPreKeyMessage extends SignalCiphertextMessage {
     private Integer version;
 
-    @ProtobufProperty(index = 1, type = ProtobufType.UINT32)
+    @ProtobufMessage.Uint32Field(index = 1)
     final Integer preKeyId;
 
-    @ProtobufProperty(index = 2, type = ProtobufType.BYTES)
+    @ProtobufMessage.BytesField(index = 2)
     final SignalIdentityPublicKey baseKey;
 
-    @ProtobufProperty(index = 3, type = ProtobufType.BYTES)
+    @ProtobufMessage.BytesField(index = 3)
     final SignalIdentityPublicKey identityKey;
 
-    @ProtobufProperty(index = 4, type = ProtobufType.BYTES)
+    @ProtobufMessage.BytesField(index = 4)
     final byte[] serializedSignalMessage;
 
-    @ProtobufProperty(index = 5, type = ProtobufType.UINT32)
+    @ProtobufMessage.Uint32Field(index = 5)
     final Integer registrationId;
 
-    @ProtobufProperty(index = 6, type = ProtobufType.UINT32)
+    @ProtobufMessage.Uint32Field(index = 6)
     final Integer signedPreKeyId;
 
     SignalPreKeyMessage(Integer preKeyId, SignalIdentityPublicKey baseKey, SignalIdentityPublicKey identityKey, byte[] serializedSignalMessage, Integer registrationId, Integer signedPreKeyId) {
@@ -43,8 +50,14 @@ public final class SignalPreKeyMessage extends SignalCiphertextMessage {
         this.signedPreKeyId = signedPreKeyId;
     }
 
-    @ProtobufBuilder(className = "SignalPreKeyMessageBuilder")
-    SignalPreKeyMessage(Integer version, Integer preKeyId, SignalIdentityPublicKey baseKey, SignalIdentityPublicKey identityKey, byte[] serializedSignalMessage, Integer registrationId, Integer signedPreKeyId) {
+    @TypeBuilder(name = "SignalPreKeyMessageBuilder")
+    SignalPreKeyMessage(@ProtobufBuilderParameter.Synthetic Integer version,
+                        @ProtobufBuilderParameter.Field(index = 1) Integer preKeyId,
+                        @ProtobufBuilderParameter.Field(index = 2) SignalIdentityPublicKey baseKey,
+                        @ProtobufBuilderParameter.Field(index = 3) SignalIdentityPublicKey identityKey,
+                        @ProtobufBuilderParameter.Field(index = 4) byte[] serializedSignalMessage,
+                        @ProtobufBuilderParameter.Field(index = 5) Integer registrationId,
+                        @ProtobufBuilderParameter.Field(index = 6) Integer signedPreKeyId) {
         this.version = version;
         this.preKeyId = preKeyId;
         this.baseKey = baseKey;
@@ -56,7 +69,7 @@ public final class SignalPreKeyMessage extends SignalCiphertextMessage {
 
     public static SignalPreKeyMessage ofSerialized(byte[] serialized) {
         try {
-            var result = SignalPreKeyMessageSpec.decode(ProtobufInputStream.fromBytes(serialized, 1, serialized.length - 1));
+            var result = SignalPreKeyMessageSpec.of().decodeProtobufBinary(ProtobufBinaryReader.fromBytes(serialized, 1, serialized.length - 1));
             if (result.baseKey == null || result.identityKey == null || result.serializedSignalMessage == null || result.signedPreKeyId == null) {
                 throw new SignalMalformedMessageException("Incomplete message");
             }
@@ -65,7 +78,7 @@ public final class SignalPreKeyMessage extends SignalCiphertextMessage {
             return result;
         } catch (SignalMalformedMessageException exception) {
             throw exception;
-        } catch (RuntimeException exception) {
+        } catch (ProtobufException | RuntimeException exception) {
             throw new SignalMalformedMessageException(exception);
         }
     }
@@ -86,13 +99,17 @@ public final class SignalPreKeyMessage extends SignalCiphertextMessage {
 
     @Override
     byte[] serialize() {
-        var serialized = new byte[1 + SignalPreKeyMessageSpec.sizeOf(this)];
         if (version == null) {
             throw new InternalError();
         }
-        serialized[0] = (byte) (version << 4 | CURRENT_VERSION);
-        SignalPreKeyMessageSpec.encode(this, ProtobufOutputStream.toBytes(serialized, 1));
-        return serialized;
+        try {
+            var serialized = new byte[1 + SignalPreKeyMessageSpec.of().sizeOfProtobufBinary(this)];
+            serialized[0] = (byte) (version << 4 | CURRENT_VERSION);
+            SignalPreKeyMessageSpec.of().encodeProtobufBinary(this, ProtobufBinaryWriter.toBytes(serialized, 1));
+            return serialized;
+        } catch (ProtobufException exception) {
+            throw new InternalError("Cannot serialize message", exception);
+        }
     }
 
     public SignalMessage signalMessage() {

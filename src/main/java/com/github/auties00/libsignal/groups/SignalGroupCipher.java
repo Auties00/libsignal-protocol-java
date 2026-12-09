@@ -21,7 +21,14 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 
+/**
+ * Encrypts and decrypts group messages with sender keys.
+ *
+ * <p>Sender key records are immutable: every operation that advances a record stores the new record through
+ * {@link SignalProtocolStore#addSenderKey(SignalSenderKeyName, SignalSenderKeyRecord)} before it returns.
+ */
 public final class SignalGroupCipher {
     private static final SecureRandom RANDOM;
 
@@ -44,15 +51,16 @@ public final class SignalGroupCipher {
 
     public SignalCiphertextMessage encrypt(SignalSenderKeyName senderKeyId, byte[] paddedPlaintext) {
         try {
-            var senderKeyState = store.findSenderKeyByName(senderKeyId)
-                    .orElseThrow(() -> new SignalMissingSenderKeyException(senderKeyId))
-                    .findSenderKeyState()
+            var record = store.findSenderKeyByName(senderKeyId)
+                    .orElseThrow(() -> new SignalMissingSenderKeyException(senderKeyId));
+            var senderKeyState = record.findSenderKeyState()
                     .orElseThrow(() -> new SignalMissingSenderKeyStateException(senderKeyId));
             var senderKey = senderKeyState.senderChainKey();
             var mac = Mac.getInstance("HmacSHA256");
             var messageKeys = senderKey.toSenderMessageKey(mac);
             var ciphertext = cipher(Cipher.ENCRYPT_MODE, mac, messageKeys, paddedPlaintext);
-            var senderKeyMessage = new SignalSenderKeyMessageBuilder()
+            var senderKeyMessage = SignalSenderKeyMessageSpec.of()
+                    .newSignalSenderKeyMessageBuilder()
                     .version(SignalCiphertextMessage.CURRENT_VERSION)
                     .id(senderKeyState.id())
                     .iteration(senderKey.iteration())
@@ -60,7 +68,7 @@ public final class SignalGroupCipher {
                     .signaturePrivateKey(senderKeyState.signatureKey().privateKey())
                     .build();
             var nextSenderChainKey = senderKey.next(mac);
-            senderKeyState.setSenderChainKey(nextSenderChainKey);
+            store.addSenderKey(senderKeyId, record.withUpdatedSenderKeyState(senderKeyState.withSenderChainKey(nextSenderChainKey)));
             return senderKeyMessage;
         } catch (GeneralSecurityException exception) {
             throw new SignalEncryptException(exception);
@@ -79,7 +87,9 @@ public final class SignalGroupCipher {
                 throw new SignalDecryptException("Invalid signature!");
             }
             var senderKey = getSenderKey(mac, senderKeyState, senderKeyMessage.iteration());
-            return cipher(Cipher.DECRYPT_MODE, mac, senderKey, senderKeyMessage.cipherText());
+            var plaintext = cipher(Cipher.DECRYPT_MODE, mac, senderKey.messageKey(), senderKeyMessage.cipherText());
+            store.addSenderKey(senderKeyId, record.withUpdatedSenderKeyState(senderKey.state()));
+            return plaintext;
         } catch (GeneralSecurityException exception) {
             throw new SignalDecryptException(exception);
         }
@@ -94,70 +104,73 @@ public final class SignalGroupCipher {
         return cipher.doFinal(text);
     }
 
-    private SignalSenderMessageKey getSenderKey(Mac mac, SignalSenderKeyState senderKeyState, int iteration) throws NoSuchAlgorithmException {
+    private SenderKey getSenderKey(Mac mac, SignalSenderKeyState senderKeyState, int iteration) {
         var senderChainKey = senderKeyState.senderChainKey();
         var currentSenderChainKey = senderChainKey.iteration();
 
         if (currentSenderChainKey > iteration) {
-            return senderKeyState.removeMessageKey(iteration)
+            var messageKey = senderKeyState.findMessageKey(iteration)
                     .orElseThrow(() -> new SignalDuplicateMessageException(currentSenderChainKey, iteration));
+            return new SenderKey(senderKeyState.withoutMessageKey(iteration), messageKey);
         }
 
         if (iteration - currentSenderChainKey > MAX_MESSAGE_KEYS) {
             throw new SignalDecryptException("Over " + MAX_MESSAGE_KEYS + " messages into the future!");
         }
 
+        var skipped = new ArrayList<SignalSenderMessageKey>();
         while (senderChainKey.iteration() < iteration) {
-            senderKeyState.addMessageKey(senderChainKey.toSenderMessageKey(mac));
+            skipped.add(senderChainKey.toSenderMessageKey(mac));
             senderChainKey = senderChainKey.next(mac);
         }
 
-        senderKeyState.setSenderChainKey(senderChainKey.next(mac));
-        return senderChainKey.toSenderMessageKey(mac);
+        var nextState = senderKeyState.withMessageKeys(skipped)
+                .withSenderChainKey(senderChainKey.next(mac));
+        return new SenderKey(nextState, senderChainKey.toSenderMessageKey(mac));
+    }
+
+    private record SenderKey(SignalSenderKeyState state, SignalSenderMessageKey messageKey) {
+
     }
 
     public void process(SignalSenderKeyName senderKeyName, SignalSenderKeyDistributionMessage senderKeyDistributionMessage) {
-        var senderKeyRecord = store.findSenderKeyByName(senderKeyName).orElseGet(() -> {
-            var record = new SignalSenderKeyRecord();
-            store.addSenderKey(senderKeyName, record);
-            return record;
-        });
-        senderKeyRecord.addSenderKeyState(
+        var senderKeyRecord = store.findSenderKeyByName(senderKeyName)
+                .orElseGet(SignalSenderKeyRecord::new);
+        var updatedRecord = senderKeyRecord.withSenderKeyState(
                 senderKeyDistributionMessage.id(),
                 senderKeyDistributionMessage.iteration(),
                 senderKeyDistributionMessage.chainKey(),
                 senderKeyDistributionMessage.signatureKey()
         );
+        store.addSenderKey(senderKeyName, updatedRecord);
     }
 
     public SignalSenderKeyDistributionMessage create(SignalSenderKeyName senderKeyName) {
-        var senderKeyRecord = store.findSenderKeyByName(senderKeyName).orElseGet(() -> {
-            var record = new SignalSenderKeyRecord();
-            store.addSenderKey(senderKeyName, record);
-            return record;
-        });
-
+        var senderKeyRecord = store.findSenderKeyByName(senderKeyName)
+                .orElseGet(SignalSenderKeyRecord::new);
         if (senderKeyRecord.isEmpty()) {
             var senderKeyId = RANDOM.nextInt(Integer.MAX_VALUE);
             var senderKeyBytes = new byte[32];
             RANDOM.nextBytes(senderKeyBytes);
             var secretKey = new SecretKeySpec(senderKeyBytes, "AES");
-            senderKeyRecord.setSenderKeyState(
+            senderKeyRecord = senderKeyRecord.withOnlySenderKeyState(
                     senderKeyId,
                     0,
                     secretKey,
                     SignalIdentityKeyPair.random()
             );
+            store.addSenderKey(senderKeyName, senderKeyRecord);
         }
 
         var state = senderKeyRecord.findSenderKeyState()
                 .orElseThrow(() -> new SignalMissingSenderKeyStateException(senderKeyName));
 
-        return new SignalSenderKeyDistributionMessageBuilder()
+        return SignalSenderKeyDistributionMessageSpec.of()
+                .newSignalSenderKeyDistributionMessageBuilder()
                 .version(SignalCiphertextMessage.CURRENT_VERSION)
                 .id(state.id())
                 .iteration(state.senderChainKey().iteration())
-                .chainKey(state.senderChainKey().seed())
+                .chainKey(new SecretKeySpec(state.senderChainKey().seed().getEncoded(), "AES"))
                 .signatureKey(state.signatureKey().publicKey())
                 .build();
     }

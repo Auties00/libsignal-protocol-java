@@ -1,12 +1,12 @@
 package com.github.auties00.libsignal;
 
-import it.auties.protobuf.annotation.ProtobufDeserializer;
-import it.auties.protobuf.annotation.ProtobufSerializer;
+import com.github.auties00.daedalus.typesystem.annotation.TypeDeserializer;
+import com.github.auties00.daedalus.typesystem.annotation.TypeSerializer;
 
 import java.util.Objects;
 
 public record SignalProtocolAddress(String name, int id) {
-    @ProtobufDeserializer
+    @TypeDeserializer
     public static SignalProtocolAddress of(String serialized) {
         var split = serialized.split(":", 2);
         if (split.length != 2) {
@@ -15,7 +15,7 @@ public record SignalProtocolAddress(String name, int id) {
         return new SignalProtocolAddress(split[0], Integer.parseInt(split[1]));
     }
 
-    @ProtobufSerializer
+    @TypeSerializer
     @Override
     public String toString() {
         return "%s:%s".formatted(name(), id());

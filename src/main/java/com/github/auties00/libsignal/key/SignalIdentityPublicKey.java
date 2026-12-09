@@ -1,8 +1,8 @@
 package com.github.auties00.libsignal.key;
 
 import com.github.auties00.curve25519.Curve25519;
-import it.auties.protobuf.annotation.ProtobufDeserializer;
-import it.auties.protobuf.annotation.ProtobufSerializer;
+import com.github.auties00.daedalus.typesystem.annotation.TypeDeserializer;
+import com.github.auties00.daedalus.typesystem.annotation.TypeSerializer;
 
 import java.util.Arrays;
 import java.util.Objects;
@@ -36,10 +36,7 @@ public final class SignalIdentityPublicKey implements SignalIdentityKey, Compara
         return new SignalIdentityPublicKey(publicKey);
     }
 
-    // TODO: When the next version of ModernProtobuf is available,
-    //       refactor me to take a ProtobufInputStream so we can save the copy
-    //       if length == KEY_WITH_TYPE_LENGTH
-    @ProtobufDeserializer
+    @TypeDeserializer
     public static SignalIdentityPublicKey ofDirect(byte[] encodedPoint) {
         Objects.requireNonNull(encodedPoint, "encodedPoint cannot be null");
         var encodedPointWithoutType = switch (encodedPoint.length) {
@@ -77,7 +74,7 @@ public final class SignalIdentityPublicKey implements SignalIdentityKey, Compara
         return point;
     }
 
-    @ProtobufSerializer
+    @TypeSerializer
     public byte[] toSerialized() {
         var result = new byte[KEY_WITH_TYPE_LENGTH];
         result[0] = KEY_TYPE;

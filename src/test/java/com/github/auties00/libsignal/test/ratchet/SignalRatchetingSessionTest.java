@@ -3,8 +3,8 @@ package com.github.auties00.libsignal.test.ratchet;
 import com.github.auties00.libsignal.key.SignalIdentityKeyPair;
 import com.github.auties00.libsignal.key.SignalIdentityPrivateKey;
 import com.github.auties00.libsignal.key.SignalIdentityPublicKey;
-import com.github.auties00.libsignal.ratchet.SignalAliceParametersBuilder;
-import com.github.auties00.libsignal.ratchet.SignalBobParametersBuilder;
+import com.github.auties00.libsignal.ratchet.SignalAliceParametersSpec;
+import com.github.auties00.libsignal.ratchet.SignalBobParametersSpec;
 import com.github.auties00.libsignal.ratchet.SignalChainKey;
 import com.github.auties00.libsignal.ratchet.SignalRatchetingSession;
 import com.github.auties00.libsignal.state.SignalSessionChain;
@@ -124,22 +124,22 @@ public class SignalRatchetingSessionTest {
         var aliceEphemeralPublicKey = SignalIdentityPublicKey.ofDirect(aliceEphemeralPublic);
         var aliceIdentityPublicKey = SignalIdentityPublicKey.ofDirect(aliceIdentityPublic);
 
-        var parameters = new SignalBobParametersBuilder()
+        var parameters = SignalBobParametersSpec.of().newBuilder()
                 .ourIdentityKey(bobIdentityKey)
                 .ourSignedPreKey(bobSignedPreKey)
                 .ourRatchetKey(bobEphemeralKey)
-                .ourOneTimePreKey(null)
+                .ourOneTimePreKey((SignalIdentityKeyPair) null)
                 .theirIdentityKey(aliceIdentityPublicKey)
                 .theirBaseKey(aliceBasePublicKey)
                 .build();
 
         var session = new SignalSessionState();
 
-        SignalRatchetingSession.initializeSession(session, parameters);
+        session = SignalRatchetingSession.initializeSession(session, parameters);
 
         assertEquals(session.localIdentityPublic(), bobIdentityKey.publicKey());
         assertEquals(session.remoteIdentityPublic(), aliceIdentityPublicKey);
-        var expectedSenderChainKey = session.senderChain()
+        var expectedSenderChainKey = session.findSenderChain()
                 .map(SignalSessionChain::chainKey)
                 .map(SignalChainKey::key)
                 .map(SecretKeySpec::getEncoded)
@@ -244,7 +244,7 @@ public class SignalRatchetingSessionTest {
 
         var session = new SignalSessionState();
 
-        var parameters = new SignalAliceParametersBuilder()
+        var parameters = SignalAliceParametersSpec.of().newBuilder()
                 .ourBaseKey(aliceBaseKey)
                 .ourIdentityKey(aliceIdentityKey)
                 .theirIdentityKey(bobIdentityKey)
@@ -253,7 +253,7 @@ public class SignalRatchetingSessionTest {
                 .theirOneTimePreKey((SignalIdentityPublicKey) null)
                 .build();
 
-        SignalRatchetingSession.initializeSession(session, parameters);
+        session = SignalRatchetingSession.initializeSession(session, parameters);
 
         assertEquals(session.localIdentityPublic(), aliceIdentityKey.publicKey());
         assertEquals(session.remoteIdentityPublic(), bobIdentityKey);

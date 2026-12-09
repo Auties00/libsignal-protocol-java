@@ -1,21 +1,21 @@
 package com.github.auties00.libsignal.fingerprint;
 
 import com.github.auties00.libsignal.util.ByteUtils;
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
+import com.github.auties00.daedalus.protobuf.model.ProtobufFieldPresence;
+import com.github.auties00.daedalus.protobuf.model.ProtobufVersion;
 
 import java.util.Objects;
 
-@ProtobufMessage
+@ProtobufMessage(version = ProtobufVersion.EDITION_2023)
 public final class SignalCombinedFingerprint {
-    @ProtobufProperty(index = 1, type = ProtobufType.UINT32)
+    @ProtobufMessage.Uint32Field(index = 1, fieldPresence = ProtobufFieldPresence.IMPLICIT)
     final int version;
 
-    @ProtobufProperty(index = 2, type = ProtobufType.MESSAGE)
+    @ProtobufMessage.MessageField(index = 2)
     final SignalLogicalFingerprint localFingerprint;
 
-    @ProtobufProperty(index = 3, type = ProtobufType.MESSAGE)
+    @ProtobufMessage.MessageField(index = 3)
     final SignalLogicalFingerprint remoteFingerprint;
 
     SignalCombinedFingerprint(int version, SignalLogicalFingerprint localFingerprint, SignalLogicalFingerprint remoteFingerprint) {

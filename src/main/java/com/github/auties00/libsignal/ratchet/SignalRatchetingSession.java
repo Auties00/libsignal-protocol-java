@@ -6,8 +6,9 @@ import com.github.auties00.libsignal.key.SignalIdentityKeyPair;
 import com.github.auties00.libsignal.key.SignalIdentityPrivateKey;
 import com.github.auties00.libsignal.key.SignalIdentityPublicKey;
 import com.github.auties00.libsignal.protocol.SignalCiphertextMessage;
-import com.github.auties00.libsignal.state.SignalSessionChainBuilder;
+import com.github.auties00.libsignal.state.SignalSessionChain;
 import com.github.auties00.libsignal.state.SignalSessionState;
+import com.github.auties00.libsignal.state.SignalSessionStateSpec;
 import com.github.auties00.libsignal.util.HKDF;
 
 import javax.crypto.Mac;
@@ -16,31 +17,40 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
 
+/**
+ * Initializes the state of a session from the keys of both sides.
+ *
+ * <p>Session states are immutable: each method returns a copy of the state it is given, initialized.
+ */
 public final class SignalRatchetingSession {
     private static final int DISCONTINUITY_BYTES_LENGTH = 32;
     private static final int KEY_AGREEMENT_LENGTH = 32;
 
     private static final byte[] TEXT_INFO = "WhisperText".getBytes(StandardCharsets.UTF_8);
 
-    public static void initializeSession(SignalSessionState sessionState, SignalSymmetricParameters parameters) {
+    private SignalRatchetingSession() {
+        throw new UnsupportedOperationException("This is a utility class and cannot be instantiated");
+    }
+
+    public static SignalSessionState initializeSession(SignalSessionState sessionState, SignalSymmetricParameters parameters) {
         if (isAlice(parameters.ourBaseKey().publicKey(), parameters.theirBaseKey())) {
-            var aliceParameters = new SignalAliceParametersBuilder()
+            var aliceParameters = SignalAliceParametersSpec.of().newBuilder()
                     .ourBaseKey(parameters.ourBaseKey())
                     .ourIdentityKey(parameters.ourIdentityKey())
                     .theirRatchetKey(parameters.theirRatchetKey())
                     .theirIdentityKey(parameters.theirIdentityKey())
                     .theirSignedPreKey(parameters.theirBaseKey())
                     .build();
-            initializeSession(sessionState, aliceParameters);
+            return initializeSession(sessionState, aliceParameters);
         } else {
-            var bobParameters = new SignalBobParametersBuilder()
+            var bobParameters = SignalBobParametersSpec.of().newBuilder()
                     .ourIdentityKey(parameters.ourIdentityKey())
                     .ourRatchetKey(parameters.ourRatchetKey())
                     .ourSignedPreKey(parameters.ourBaseKey())
                     .theirBaseKey(parameters.theirBaseKey())
                     .theirIdentityKey(parameters.theirIdentityKey())
                     .build();
-            initializeSession(sessionState, bobParameters);
+            return initializeSession(sessionState, bobParameters);
         }
     }
 
@@ -48,11 +58,9 @@ public final class SignalRatchetingSession {
         return ourKey.compareTo(theirKey) < 0;
     }
 
-    public static void initializeSession(SignalSessionState sessionState, SignalAliceParameters parameters) {
+    public static SignalSessionState initializeSession(SignalSessionState sessionState, SignalAliceParameters parameters) {
         try {
-            sessionState.setSessionVersion(SignalCiphertextMessage.CURRENT_VERSION);
-            sessionState.setRemoteIdentityPublic(parameters.theirIdentityKey());
-            sessionState.setLocalIdentityPublic(parameters.ourIdentityKey().publicKey());
+            var sessionVersion = SignalCiphertextMessage.CURRENT_VERSION;
 
             var sendingRatchetKey = SignalIdentityKeyPair.random();
             var hasOneTimePreKey = parameters.theirOneTimePreKey() != null;
@@ -71,38 +79,29 @@ public final class SignalRatchetingSession {
             }
 
             var mac = Mac.getInstance("HmacSHA256");
-            var derivedKeys = HKDF.deriveSecrets(sessionState.sessionVersion(), mac, secrets, TEXT_INFO, 64);
+            var derivedKeys = HKDF.deriveSecrets(sessionVersion, mac, secrets, TEXT_INFO, 64);
 
             var receiverRootKeyData = SignalIdentityPublicKey.ofCopy(derivedKeys, 0, 32);
             var receiverRootKey = SignalRootKey.of(receiverRootKeyData);
             var receiverChainKeyData = new SecretKeySpec(derivedKeys, 32, 32, "HmacSHA256");
-            var receiverChainKey = new SignalChainKeyBuilder()
-                    .key(receiverChainKeyData)
-                    .index(0)
-                    .build();
-            sessionState.addReceiverChain(new SignalSessionChainBuilder()
-                    .senderRatchetKey(parameters.theirRatchetKey())
-                    .chainKey(receiverChainKey)
-                    .build());
-
-            var sendingChain = receiverRootKey.createChain(sessionState.sessionVersion(), mac, sendingRatchetKey.privateKey(), parameters.theirRatchetKey());
-            sessionState.setSenderChain(new SignalSessionChainBuilder()
-                    .senderRatchetKey(sendingRatchetKey.publicKey())
-                    .senderRatchetKeyPrivate(sendingRatchetKey.privateKey())
-                    .chainKey(sendingChain.chainKey())
-                    .build());
-
-            sessionState.setRootKey(sendingChain.rootKey());
+            var receiverChainKey = new SignalChainKey(0, receiverChainKeyData);
+            var sendingChain = receiverRootKey.createChain(sessionVersion, mac, sendingRatchetKey.privateKey(), parameters.theirRatchetKey());
+            return SignalSessionStateSpec.of().newBuilder(sessionState)
+                    .sessionVersion(sessionVersion)
+                    .remoteIdentityPublic(parameters.theirIdentityKey())
+                    .localIdentityPublic(parameters.ourIdentityKey().publicKey())
+                    .senderChain(new SignalSessionChain(sendingRatchetKey.publicKey(), sendingRatchetKey.privateKey(), sendingChain.chainKey()))
+                    .rootKey(sendingChain.rootKey())
+                    .build()
+                    .withReceiverChain(new SignalSessionChain(parameters.theirRatchetKey(), null, receiverChainKey));
         } catch (GeneralSecurityException exception) {
             throw new SignalSessionInitializationException(exception);
         }
     }
 
-    public static void initializeSession(SignalSessionState sessionState, SignalBobParameters parameters) {
+    public static SignalSessionState initializeSession(SignalSessionState sessionState, SignalBobParameters parameters) {
         try {
-            sessionState.setSessionVersion(SignalCiphertextMessage.CURRENT_VERSION);
-            sessionState.setRemoteIdentityPublic(parameters.theirIdentityKey());
-            sessionState.setLocalIdentityPublic(parameters.ourIdentityKey().publicKey());
+            var sessionVersion = SignalCiphertextMessage.CURRENT_VERSION;
 
             var hasOneTimePreKey = parameters.ourOneTimePreKey() != null;
             var secrets = new byte[DISCONTINUITY_BYTES_LENGTH + KEY_AGREEMENT_LENGTH + KEY_AGREEMENT_LENGTH + KEY_AGREEMENT_LENGTH + (hasOneTimePreKey ? KEY_AGREEMENT_LENGTH : 0)];
@@ -120,23 +119,20 @@ public final class SignalRatchetingSession {
             }
 
             var mac = Mac.getInstance("HmacSHA256");
-            var senderDerivedSecrets = HKDF.deriveSecrets(sessionState.sessionVersion(), mac, secrets, TEXT_INFO, 64);
+            var senderDerivedSecrets = HKDF.deriveSecrets(sessionVersion, mac, secrets, TEXT_INFO, 64);
 
             var senderRootKeyData = SignalIdentityPublicKey.ofCopy(senderDerivedSecrets, 0, 32);
             var senderRootKey = SignalRootKey.of(senderRootKeyData);
             var senderChainKeyData = new SecretKeySpec(senderDerivedSecrets, 32, 32, "HmacSHA256");
-            var senderChainKey = new SignalChainKeyBuilder()
-                    .key(senderChainKeyData)
-                    .index(0)
+            var senderChainKey = new SignalChainKey(0, senderChainKeyData);
+            var senderChain = new SignalSessionChain(parameters.ourRatchetKey().publicKey(), parameters.ourRatchetKey().privateKey(), senderChainKey);
+            return SignalSessionStateSpec.of().newBuilder(sessionState)
+                    .sessionVersion(sessionVersion)
+                    .remoteIdentityPublic(parameters.theirIdentityKey())
+                    .localIdentityPublic(parameters.ourIdentityKey().publicKey())
+                    .senderChain(senderChain)
+                    .rootKey(senderRootKey)
                     .build();
-            var senderChain = new SignalSessionChainBuilder()
-                    .senderRatchetKey(parameters.ourRatchetKey().publicKey())
-                    .senderRatchetKeyPrivate(parameters.ourRatchetKey().privateKey())
-                    .chainKey(senderChainKey)
-                    .build();
-            sessionState.setSenderChain(senderChain);
-
-            sessionState.setRootKey(senderRootKey);
         } catch (GeneralSecurityException e) {
             throw new SignalSessionInitializationException(e);
         }

@@ -1,22 +1,28 @@
 package com.github.auties00.libsignal.key;
 
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
+import com.github.auties00.daedalus.protobuf.model.ProtobufFieldPresence;
+import com.github.auties00.daedalus.protobuf.model.ProtobufVersion;
 
 import java.util.Objects;
 
-@ProtobufMessage
-public final class SignalPreKeyPair implements SignalKeyPair {
-    @ProtobufProperty(index = 1, type = ProtobufType.INT32)
-    final int id;
-
-    @ProtobufProperty(index = 2, type = ProtobufType.MESSAGE)
-    final SignalIdentityKeyPair keyPair;
-
-    SignalPreKeyPair(int id, SignalIdentityKeyPair keyPair) {
-        this.id = id;
-        this.keyPair = Objects.requireNonNull(keyPair, "keyPair cannot be null");
+/**
+ * A one-time pre-key.
+ *
+ * <p>Wire layout: {@code 1: int32 id}, {@code 2: SignalIdentityKeyPair keyPair}.
+ *
+ * @param id      the pre-key id
+ * @param keyPair the key pair, never {@code null}
+ */
+@ProtobufMessage(version = ProtobufVersion.EDITION_2023)
+public record SignalPreKeyPair(
+        @ProtobufMessage.Int32Field(index = 1, fieldPresence = ProtobufFieldPresence.IMPLICIT)
+        int id,
+        @ProtobufMessage.MessageField(index = 2)
+        SignalIdentityKeyPair keyPair
+) implements SignalKeyPair {
+    public SignalPreKeyPair {
+        Objects.requireNonNull(keyPair, "keyPair cannot be null");
     }
 
     public static SignalPreKeyPair random(int id) {
@@ -32,32 +38,4 @@ public final class SignalPreKeyPair implements SignalKeyPair {
     public SignalIdentityPrivateKey privateKey() {
         return keyPair.privateKey();
     }
-
-    public int id() {
-        return id;
-    }
-
-    public SignalIdentityKeyPair keyPair() {
-        return keyPair;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        return o instanceof SignalPreKeyPair that
-                && id == that.id
-                && Objects.equals(keyPair, that.keyPair);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(id, keyPair);
-    }
-
-    @Override
-    public String toString() {
-        return "SignalPreKeyPair[" +
-                "id=" + id + ", " +
-                "keyPair=" + keyPair + ']';
-    }
-
 }

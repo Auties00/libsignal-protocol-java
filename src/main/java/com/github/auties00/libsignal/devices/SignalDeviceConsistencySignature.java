@@ -1,43 +1,38 @@
 package com.github.auties00.libsignal.devices;
 
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
 
 import java.util.Arrays;
 import java.util.Objects;
 
+/**
+ * A VRF signature of a device consistency commitment and its output.
+ *
+ * <p>Wire layout: {@code 1: bytes signature}, {@code 2: bytes vrfOutput}.
+ *
+ * @param signature the VRF signature
+ * @param vrfOutput the VRF output
+ */
 @ProtobufMessage
-public final class SignalDeviceConsistencySignature implements Comparable<SignalDeviceConsistencySignature> {
-    @ProtobufProperty(index = 1, type = ProtobufType.BYTES)
-    final byte[] signature;
-
-    @ProtobufProperty(index = 2, type = ProtobufType.BYTES)
-    final byte[] vrfOutput;
-
-    SignalDeviceConsistencySignature(byte[] signature, byte[] vrfOutput) {
-        this.signature = Objects.requireNonNull(signature, "signature cannot be null");
-        this.vrfOutput = Objects.requireNonNull(vrfOutput, "vrfOutput cannot be null");
-    }
-
-    public byte[] signature() {
-        return signature;
-    }
-
-    public byte[] vrfOutput() {
-        return vrfOutput;
+public record SignalDeviceConsistencySignature(
+        @ProtobufMessage.BytesField(index = 1)
+        byte[] signature,
+        @ProtobufMessage.BytesField(index = 2)
+        byte[] vrfOutput
+) implements Comparable<SignalDeviceConsistencySignature> {
+    public SignalDeviceConsistencySignature {
+        Objects.requireNonNull(signature, "signature cannot be null");
+        Objects.requireNonNull(vrfOutput, "vrfOutput cannot be null");
     }
 
     @Override
     public boolean equals(Object o) {
-        return o instanceof SignalDeviceConsistencySignature that
-                && Arrays.equals(signature, that.signature)
-                && Arrays.equals(vrfOutput, that.vrfOutput);
+        return o == this || o instanceof SignalDeviceConsistencySignature that && SignalDeviceConsistencySignatureSpec.of().equals(this, that);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(Arrays.hashCode(signature), Arrays.hashCode(vrfOutput));
+        return SignalDeviceConsistencySignatureSpec.of().hashCode(this);
     }
 
     @Override

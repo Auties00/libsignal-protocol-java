@@ -12,9 +12,18 @@ import com.github.auties00.libsignal.state.*;
 import javax.crypto.Cipher;
 import javax.crypto.Mac;
 import java.security.GeneralSecurityException;
+import java.util.ArrayList;
 import java.util.Objects;
 import java.util.OptionalInt;
+import java.util.stream.IntStream;
 
+/**
+ * Encrypts and decrypts the messages of one-to-one sessions.
+ *
+ * <p>Session records are immutable: every operation that advances a session stores the new record through
+ * {@link SignalProtocolStore#addSession(SignalProtocolAddress, SignalSessionRecord)} before it returns, and an
+ * operation that fails stores nothing.
+ */
 public final class SignalSessionCipher {
     private static final int MAX_MESSAGE_KEYS = 2000;
 
@@ -31,16 +40,17 @@ public final class SignalSessionCipher {
             var sessionRecord = store.findSessionByAddress(remoteAddress)
                     .orElseThrow(() -> new SignalMissingSessionException(remoteAddress));
             var sessionState = sessionRecord.sessionState();
-            var sessionChain = sessionState.senderChain()
+            var sessionChain = sessionState.findSenderChain()
                     .orElseThrow(() -> new SignalUninitializedSessionException(remoteAddress));
             var chainKey = sessionChain.chainKey();
-            var sessionVersion = sessionState.sessionVersion();
+            var sessionVersion = sessionState.sessionVersionOrDefault();
             var messageKeys = chainKey.toMessageKeys(sessionVersion, mac);
             var senderEphemeral = sessionChain.senderRatchetKey();
             var previousCounter = sessionState.previousCounter();
 
             var ciphertextBody = cipher(Cipher.ENCRYPT_MODE, messageKeys, paddedMessage);
-            SignalCiphertextMessage ciphertextMessage = new SignalMessageBuilder()
+            SignalCiphertextMessage ciphertextMessage = SignalMessageSpec.of()
+                    .newSignalMessageBuilder()
                     .hmacSha256(mac)
                     .version(sessionVersion)
                     .senderRatchetKey(senderEphemeral)
@@ -51,10 +61,11 @@ public final class SignalSessionCipher {
                     .remoteIdentityKey(sessionState.remoteIdentityPublic())
                     .macKey(messageKeys.macKey())
                     .build();
-            var pendingPreKey = sessionState.pendingPreKey();
+            var pendingPreKey = sessionState.findPendingPreKey();
             if (pendingPreKey.isPresent()) {
                 var localRegistrationId = sessionState.localRegistrationId();
-                ciphertextMessage = new SignalPreKeyMessageBuilder()
+                ciphertextMessage = SignalPreKeyMessageSpec.of()
+                        .newSignalPreKeyMessageBuilder()
                         .version(sessionVersion)
                         .preKeyId(pendingPreKey.get().preKeyId())
                         .baseKey(pendingPreKey.get().baseKey())
@@ -66,7 +77,7 @@ public final class SignalSessionCipher {
             }
 
             var result = chainKey.next(mac);
-            sessionChain.setChainKey(result);
+            var nextState = sessionState.withSenderChain(sessionChain.withChainKey(result));
 
             if (!store.isTrustedIdentity(remoteAddress, sessionState.remoteIdentityPublic(), SignalKeyDirection.OUTGOING)) {
                 throw new SignalUntrustedIdentityException(remoteAddress);
@@ -74,8 +85,7 @@ public final class SignalSessionCipher {
 
             store.addTrustedIdentity(remoteAddress, sessionState.remoteIdentityPublic());
 
-            sessionRecord.setFresh(false);
-            store.addSession(remoteAddress, sessionRecord);
+            store.addSession(remoteAddress, sessionRecord.withSessionState(nextState));
 
             return ciphertextMessage;
         }catch (GeneralSecurityException exception) {
@@ -86,93 +96,98 @@ public final class SignalSessionCipher {
     public byte[] decrypt(SignalProtocolAddress remoteAddress, SignalPreKeyMessage ciphertext) {
         var sessionRecord = store.findSessionByAddress(remoteAddress)
                 .orElseGet(SignalSessionRecord::new);
-        var unsignedPreKeyId = process(remoteAddress, sessionRecord, ciphertext);
-        var plaintext = decrypt(remoteAddress, sessionRecord, ciphertext.signalMessage());
+        var processed = process(remoteAddress, sessionRecord, ciphertext);
+        var decrypted = decrypt(remoteAddress, processed.record(), ciphertext.signalMessage());
 
-        sessionRecord.setFresh(false);
-        store.addSession(remoteAddress, sessionRecord);
+        store.addSession(remoteAddress, decrypted.record());
 
+        var unsignedPreKeyId = processed.unsignedPreKeyId();
         if (unsignedPreKeyId.isPresent()) {
             if (!store.removePreKey(unsignedPreKeyId.getAsInt())) {
                 throw new SignalDecryptException("Key was not removed");
             }
         }
 
-        return plaintext;
+        return decrypted.plaintext();
     }
 
     public byte[] decrypt(SignalProtocolAddress remoteAddress, SignalMessage ciphertext) {
         var sessionRecord = store.findSessionByAddress(remoteAddress)
                 .orElseThrow(() -> new SignalMissingSessionException(remoteAddress));
-        var plaintext = decrypt(remoteAddress, sessionRecord, ciphertext);
-        var theirIdentityKey = sessionRecord.sessionState().remoteIdentityPublic();
+        var decrypted = decrypt(remoteAddress, sessionRecord, ciphertext);
+        var theirIdentityKey = decrypted.record().sessionState().remoteIdentityPublic();
         if (!store.isTrustedIdentity(remoteAddress, theirIdentityKey, SignalKeyDirection.INCOMING)) {
             throw new SignalUntrustedIdentityException(remoteAddress);
         }
 
         store.addTrustedIdentity(remoteAddress, theirIdentityKey);
 
-        sessionRecord.setFresh(false);
-        store.addSession(remoteAddress, sessionRecord);
+        store.addSession(remoteAddress, decrypted.record());
 
-        return plaintext;
+        return decrypted.plaintext();
     }
 
-    private byte[] decrypt(SignalProtocolAddress remoteAddress, SignalSessionRecord sessionRecord, SignalMessage ciphertext) {
+    private RecordDecryption decrypt(SignalProtocolAddress remoteAddress, SignalSessionRecord sessionRecord, SignalMessage ciphertext) {
         SignalException currentStateException;
         try {
-            var tempState = sessionRecord.sessionState().clone();
-            var result = decrypt(remoteAddress, tempState, ciphertext);
-            sessionRecord.setState(tempState);
-            return result;
+            var result = decrypt(remoteAddress, sessionRecord.sessionState(), ciphertext);
+            return new RecordDecryption(sessionRecord.withSessionState(result.state()), result.plaintext());
         } catch (SignalDuplicateMessageException exception) {
             throw exception;
         } catch (SignalException exception) {
             currentStateException = exception;
         }
 
-        var result = sessionRecord.previousSessionStates()
-                .parallelStream()
-                .map(promotedState -> tryDecrypt(remoteAddress, ciphertext, promotedState))
+        var previousStates = sessionRecord.previousStates();
+        var result = IntStream.range(0, previousStates.size())
+                .parallel()
+                .mapToObj(index -> tryDecrypt(remoteAddress, ciphertext, index, previousStates.get(index)))
                 .filter(entry -> entry != DecryptionPromotionResult.ERROR)
                 .findFirst()
                 .orElseThrow(() -> new SignalDecryptException("No valid sessions to decrypt message from " + remoteAddress, currentStateException));
-        sessionRecord.promoteState(result.state());
-        return result.data();
+        return new RecordDecryption(sessionRecord.withPromotedState(result.index(), result.state()), result.data());
     }
 
-    private DecryptionPromotionResult tryDecrypt(SignalProtocolAddress remoteAddress, SignalMessage ciphertext, SignalSessionState promotedState) {
+    private DecryptionPromotionResult tryDecrypt(SignalProtocolAddress remoteAddress, SignalMessage ciphertext, int index, SignalSessionState promotedState) {
         try {
-            var tempState = promotedState.clone();
-            var promotedStateResult = decrypt(remoteAddress, tempState, ciphertext);
-            return new DecryptionPromotionResult(tempState, promotedStateResult);
+            var result = decrypt(remoteAddress, promotedState, ciphertext);
+            return new DecryptionPromotionResult(index, result.state(), result.plaintext());
         } catch (SignalException _) {
             return DecryptionPromotionResult.ERROR;
         }
     }
 
-    private record DecryptionPromotionResult(SignalSessionState state, byte[] data) {
-        private static final DecryptionPromotionResult ERROR = new DecryptionPromotionResult(null, null);
+    private record DecryptionPromotionResult(int index, SignalSessionState state, byte[] data) {
+        private static final DecryptionPromotionResult ERROR = new DecryptionPromotionResult(-1, null, null);
     }
 
-    private byte[] decrypt(SignalProtocolAddress remoteAddress, SignalSessionState sessionState, SignalMessage ciphertextMessage) {
+    private record StateDecryption(SignalSessionState state, byte[] plaintext) {
+
+    }
+
+    private record RecordDecryption(SignalSessionRecord record, byte[] plaintext) {
+
+    }
+
+    private StateDecryption decrypt(SignalProtocolAddress remoteAddress, SignalSessionState sessionState, SignalMessage ciphertextMessage) {
         try {
-            if (sessionState.senderChain().isEmpty()) {
+            if (sessionState.senderChain() == null) {
                 throw new SignalUninitializedSessionException(remoteAddress);
             }
 
-            if (!Objects.equals(ciphertextMessage.version(), sessionState.sessionVersion())) {
+            if (!Objects.equals(ciphertextMessage.version(), sessionState.sessionVersionOrDefault())) {
                 throw new SignalDecryptException(String.format("Message version %d, but session version %d",
                         ciphertextMessage.version(),
-                        sessionState.sessionVersion()));
+                        sessionState.sessionVersionOrDefault()));
             }
 
             var mac = Mac.getInstance("HmacSHA256");
 
             var theirEphemeral = ciphertextMessage.senderRatchetKey();
             var counter = ciphertextMessage.counter();
-            var chainKey = getOrCreateChainKey(mac, remoteAddress, sessionState, theirEphemeral);
-            var messageKeys = getOrCreateMessageKeys(mac, sessionState, theirEphemeral, chainKey, counter);
+            var chainState = getOrCreateChainKey(mac, remoteAddress, sessionState, theirEphemeral);
+            var keysState = getOrCreateMessageKeys(mac, chainState.state(), theirEphemeral, chainState.chainKey(), counter);
+            var messageKeys = keysState.messageKey();
 
             ciphertextMessage.verifyMac(mac,
                     sessionState.remoteIdentityPublic(),
@@ -181,70 +196,72 @@ public final class SignalSessionCipher {
 
             var plaintext = cipher(Cipher.DECRYPT_MODE, messageKeys, ciphertextMessage.ciphertext());
 
-            sessionState.setPendingPreKey(null);
-
-            return plaintext;
+            return new StateDecryption(keysState.state().withPendingPreKey(null), plaintext);
         }catch (GeneralSecurityException exception) {
             throw new SignalDecryptException(exception);
         }
     }
 
-    private SignalChainKey getOrCreateChainKey(Mac mac, SignalProtocolAddress remoteAddress, SignalSessionState sessionState, SignalIdentityPublicKey theirEphemeral) {
-        return sessionState.findReceiverChain(theirEphemeral)
-                .map(SignalSessionChain::chainKey)
-                .orElseGet(() -> {
-                    var sessionVersion = sessionState.sessionVersion();
-                    var rootKey = sessionState.rootKey();
-                    var ourEphemeral = sessionState.senderChain()
-                            .orElseThrow(() -> new SignalUninitializedSessionException(remoteAddress))
-                            .senderRatchetKeyPrivate();
-                    var receiverChain = rootKey.createChain(sessionVersion, mac, ourEphemeral, theirEphemeral);
-                    var ourNewEphemeral = SignalIdentityKeyPair.random();
-                    var senderChain = receiverChain.rootKey()
-                            .createChain(sessionVersion, mac, ourNewEphemeral.privateKey(), theirEphemeral);
-                    sessionState.setRootKey(senderChain.rootKey());
-                    var sessionReceiverChain = new SignalSessionChainBuilder()
-                            .senderRatchetKey(theirEphemeral)
-                            .chainKey(receiverChain.chainKey())
-                            .build();
-                    sessionState.addReceiverChain(sessionReceiverChain);
-                    var previousCounter = sessionState.senderChain()
-                            .map(SignalSessionChain::chainKey)
-                            .map(entry -> entry.index() <= 0 ? 0 : entry.index() - 1)
-                            .orElse(0);
-                    sessionState.setPreviousCounter(previousCounter);
-                    var sessionSenderChain = new SignalSessionChainBuilder()
-                            .senderRatchetKey(ourNewEphemeral.publicKey())
-                            .senderRatchetKeyPrivate(ourNewEphemeral.privateKey())
-                            .chainKey(senderChain.chainKey())
-                            .build();
-                    sessionState.setSenderChain(sessionSenderChain);
-                    return receiverChain.chainKey();
-                });
+    private record ChainKeyState(SignalSessionState state, SignalChainKey chainKey) {
+
     }
 
-    private SignalMessageKey getOrCreateMessageKeys(Mac mac, SignalSessionState sessionState, SignalIdentityPublicKey theirEphemeral, SignalChainKey chainKey, int counter) {
+    private record MessageKeyState(SignalSessionState state, SignalMessageKey messageKey) {
+
+    }
+
+    private ChainKeyState getOrCreateChainKey(Mac mac, SignalProtocolAddress remoteAddress, SignalSessionState sessionState, SignalIdentityPublicKey theirEphemeral) {
+        var existing = sessionState.findReceiverChain(theirEphemeral);
+        if (existing.isPresent()) {
+            return new ChainKeyState(sessionState, existing.get().chainKey());
+        }
+
+        var sessionVersion = sessionState.sessionVersionOrDefault();
+        var rootKey = sessionState.rootKey();
+        var ourEphemeral = sessionState.findSenderChain()
+                .orElseThrow(() -> new SignalUninitializedSessionException(remoteAddress))
+                .senderRatchetKeyPrivate();
+        var receiverChain = rootKey.createChain(sessionVersion, mac, ourEphemeral, theirEphemeral);
+        var ourNewEphemeral = SignalIdentityKeyPair.random();
+        var senderChain = receiverChain.rootKey()
+                .createChain(sessionVersion, mac, ourNewEphemeral.privateKey(), theirEphemeral);
+        var sessionReceiverChain = new SignalSessionChain(theirEphemeral, null, receiverChain.chainKey());
+        var previousCounter = sessionState.findSenderChain()
+                .map(SignalSessionChain::chainKey)
+                .map(entry -> entry.index() <= 0 ? 0 : entry.index() - 1)
+                .orElse(0);
+        var sessionSenderChain = new SignalSessionChain(ourNewEphemeral.publicKey(), ourNewEphemeral.privateKey(), senderChain.chainKey());
+        var nextState = sessionState.withRootKey(senderChain.rootKey())
+                .withReceiverChain(sessionReceiverChain)
+                .withPreviousCounter(previousCounter)
+                .withSenderChain(sessionSenderChain);
+        return new ChainKeyState(nextState, receiverChain.chainKey());
+    }
+
+    private MessageKeyState getOrCreateMessageKeys(Mac mac, SignalSessionState sessionState, SignalIdentityPublicKey theirEphemeral, SignalChainKey chainKey, int counter) {
         var receiverChain = sessionState.findReceiverChain(theirEphemeral)
                 .orElseThrow(() -> new SignalMissingReceiverChainException(theirEphemeral));
         if (chainKey.index() > counter) {
-            return receiverChain.removeMessageKey(counter)
+            var messageKey = receiverChain.findMessageKey(counter)
                     .orElseThrow(() -> new SignalDuplicateMessageException(chainKey.index(), counter));
+            return new MessageKeyState(sessionState.withUpdatedReceiverChain(receiverChain.withoutMessageKey(counter)), messageKey);
         }
 
         if (counter - chainKey.index() > MAX_MESSAGE_KEYS) {
             throw new SignalDecryptException("Over " + MAX_MESSAGE_KEYS + " messages into the future!");
         }
 
-        var sessionVersion = sessionState.sessionVersion();
+        var sessionVersion = sessionState.sessionVersionOrDefault();
         var currentChainKey = chainKey;
+        var skipped = new ArrayList<SignalMessageKey>();
         while (currentChainKey.index() < counter) {
-            var messageKeys = currentChainKey.toMessageKeys(sessionVersion, mac);
-            receiverChain.addMessageKey(messageKeys);
+            skipped.add(currentChainKey.toMessageKeys(sessionVersion, mac));
             currentChainKey = currentChainKey.next(mac);
         }
 
-        receiverChain.setChainKey(currentChainKey.next(mac));
-        return currentChainKey.toMessageKeys(sessionVersion, mac);
+        var updatedChain = receiverChain.withMessageKeys(skipped)
+                .withChainKey(currentChainKey.next(mac));
+        return new MessageKeyState(sessionState.withUpdatedReceiverChain(updatedChain), currentChainKey.toMessageKeys(sessionVersion, mac));
     }
 
     private byte[] cipher(int mode, SignalMessageKey messageKeys, byte[] text) throws GeneralSecurityException {
@@ -257,25 +274,29 @@ public final class SignalSessionCipher {
         return cipher.doFinal(text);
     }
 
-    private OptionalInt process(SignalProtocolAddress remoteAddress, SignalSessionRecord sessionRecord, SignalPreKeyMessage message) {
+    private record ProcessedRecord(SignalSessionRecord record, OptionalInt unsignedPreKeyId) {
+
+    }
+
+    private ProcessedRecord process(SignalProtocolAddress remoteAddress, SignalSessionRecord sessionRecord, SignalPreKeyMessage message) {
         var theirIdentityKey = message.identityKey();
         if (!store.isTrustedIdentity(remoteAddress, theirIdentityKey, SignalKeyDirection.INCOMING)) {
             throw new SignalUntrustedIdentityException(remoteAddress);
         }
 
-        var unsignedPreKeyId = processV3(sessionRecord, message);
+        var processed = processV3(sessionRecord, message);
         store.addTrustedIdentity(remoteAddress, theirIdentityKey);
-        return unsignedPreKeyId;
+        return processed;
     }
 
-    private OptionalInt processV3(SignalSessionRecord sessionRecord, SignalPreKeyMessage message) {
+    private ProcessedRecord processV3(SignalSessionRecord sessionRecord, SignalPreKeyMessage message) {
         if (sessionRecord.hasSessionState(message.version(), message.baseKey().toSerialized())) {
-            return OptionalInt.empty();
+            return new ProcessedRecord(sessionRecord, OptionalInt.empty());
         }
 
         var ourSignedPreKey = store.findSignedPreKeyById(message.signedPreKeyId())
                 .orElseThrow(() -> new SignalMissingSignedPreKeyException(message.signedPreKeyId()));
-        var parameters = new SignalBobParametersBuilder()
+        var parameters = SignalBobParametersSpec.of().newBuilder()
                 .theirBaseKey(message.baseKey())
                 .theirIdentityKey(message.identityKey())
                 .ourIdentityKey(store.identityKeyPair())
@@ -288,20 +309,16 @@ public final class SignalSessionCipher {
             parameters.ourOneTimePreKey(preKey.keyPair());
         });
 
-        if (!sessionRecord.isFresh()) {
-            sessionRecord.archiveCurrentState();
-        }
+        var record = sessionRecord.isFresh() ? sessionRecord : sessionRecord.withArchivedCurrentState();
 
-        SignalRatchetingSession.initializeSession(sessionRecord.sessionState(), parameters.build());
+        var sessionState = SignalRatchetingSession.initializeSession(record.sessionState(), parameters.build());
+        var initializedState = SignalSessionStateSpec.of().newBuilder(sessionState)
+                .localRegistrationId(store.registrationId())
+                .remoteRegistrationId(message.registrationId())
+                .baseKey(message.baseKey().toSerialized())
+                .build();
 
-        sessionRecord.sessionState()
-                .setLocalRegistrationId(store.registrationId());
-        sessionRecord.sessionState()
-                .setRemoteRegistrationId(message.registrationId());
-        sessionRecord.sessionState()
-                .setBaseKey(message.baseKey().toSerialized());
-
-        return message.preKeyId();
+        return new ProcessedRecord(record.withSessionState(initializedState), message.preKeyId());
     }
 
     public void process(SignalProtocolAddress remoteAddress, SignalPreKeyBundle preKey) {
@@ -328,38 +345,30 @@ public final class SignalSessionCipher {
         var theirOneTimePreKey = preKey.preKeyPublic();
         var theirOneTimePreKeyId = theirOneTimePreKey != null ? preKey.preKeyId() : null;
 
-        var parameters = new SignalAliceParametersBuilder()
+        var parameters = SignalAliceParametersSpec.of().newBuilder()
                 .ourBaseKey(ourBaseKey)
                 .ourIdentityKey(store.identityKeyPair())
                 .theirIdentityKey(preKey.identityKey())
                 .theirSignedPreKey(theirSignedPreKey)
                 .theirRatchetKey(theirSignedPreKey)
-                .theirOneTimePreKey(theirOneTimePreKey);
-
-        if (!sessionRecord.isFresh()) {
-            sessionRecord.archiveCurrentState();
-        }
-
-        SignalRatchetingSession.initializeSession(sessionRecord.sessionState(), parameters.build());
-
-        var pendingPreKey = new SignalPendingPreKeyBuilder()
-                .preKeyId(theirOneTimePreKeyId)
-                .signedKeyId(preKey.signedPreKeyId())
-                .baseKey(ourBaseKey.publicKey())
+                .theirOneTimePreKey(theirOneTimePreKey)
                 .build();
 
-        sessionRecord.sessionState()
-                .setPendingPreKey(pendingPreKey);
-        sessionRecord.sessionState()
-                .setLocalRegistrationId(store.registrationId());
-        sessionRecord.sessionState()
-                .setRemoteRegistrationId(preKey.registrationId());
-        sessionRecord.sessionState()
-                .setBaseKey(ourBaseKey.publicKey().toSerialized());
+        var record = sessionRecord.isFresh() ? sessionRecord : sessionRecord.withArchivedCurrentState();
+
+        var sessionState = SignalRatchetingSession.initializeSession(record.sessionState(), parameters);
+
+        var pendingPreKey = new SignalPendingPreKey(theirOneTimePreKeyId, ourBaseKey.publicKey(), preKey.signedPreKeyId());
+
+        var initializedState = SignalSessionStateSpec.of().newBuilder(sessionState)
+                .pendingPreKey(pendingPreKey)
+                .localRegistrationId(store.registrationId())
+                .remoteRegistrationId(preKey.registrationId())
+                .baseKey(ourBaseKey.publicKey().toSerialized())
+                .build();
 
         store.addTrustedIdentity(remoteAddress, preKey.identityKey());
 
-        sessionRecord.setFresh(false);
-        store.addSession(remoteAddress, sessionRecord);
+        store.addSession(remoteAddress, record.withSessionState(initializedState));
     }
 }

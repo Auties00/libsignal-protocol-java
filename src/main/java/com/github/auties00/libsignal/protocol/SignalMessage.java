@@ -1,14 +1,14 @@
 package com.github.auties00.libsignal.protocol;
 
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufBuilderParameter;
+import com.github.auties00.daedalus.protobuf.annotation.ProtobufMessage;
+import com.github.auties00.daedalus.protobuf.exception.ProtobufException;
+import com.github.auties00.daedalus.protobuf.io.reader.ProtobufBinaryReader;
+import com.github.auties00.daedalus.protobuf.io.writer.ProtobufBinaryWriter;
+import com.github.auties00.daedalus.typesystem.annotation.TypeBuilder;
 import com.github.auties00.libsignal.exception.SignalDecryptException;
 import com.github.auties00.libsignal.exception.SignalMalformedMessageException;
 import com.github.auties00.libsignal.key.SignalIdentityPublicKey;
-import it.auties.protobuf.annotation.ProtobufBuilder;
-import it.auties.protobuf.annotation.ProtobufMessage;
-import it.auties.protobuf.annotation.ProtobufProperty;
-import it.auties.protobuf.model.ProtobufType;
-import it.auties.protobuf.stream.ProtobufInputStream;
-import it.auties.protobuf.stream.ProtobufOutputStream;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -16,23 +16,29 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.Arrays;
 
-@ProtobufMessage(generateBuilder = false)
+/**
+ * A message of an established session.
+ *
+ * <p>Serialized form: one version byte, the protobuf body ({@code 1: bytes senderRatchetKey},
+ * {@code 2: uint32 counter}, {@code 3: uint32 previousCounter}, {@code 4: bytes ciphertext}) and an 8-byte MAC.
+ */
+@ProtobufMessage
 public final class SignalMessage extends SignalCiphertextMessage {
-    private static final Integer MAC_LENGTH = 8;
+    private static final int MAC_LENGTH = 8;
     private static final String MAC_ALGORITHM = "HmacSHA256";
 
     private Integer version;
 
-    @ProtobufProperty(index = 1, type = ProtobufType.BYTES)
+    @ProtobufMessage.BytesField(index = 1)
     final SignalIdentityPublicKey senderRatchetKey;
 
-    @ProtobufProperty(index = 2, type = ProtobufType.UINT32)
+    @ProtobufMessage.Uint32Field(index = 2)
     final Integer counter;
 
-    @ProtobufProperty(index = 3, type = ProtobufType.UINT32)
+    @ProtobufMessage.Uint32Field(index = 3)
     final Integer previousCounter;
 
-    @ProtobufProperty(index = 4, type = ProtobufType.BYTES)
+    @ProtobufMessage.BytesField(index = 4)
     final byte[] ciphertext;
 
     private byte[] mac;
@@ -46,9 +52,16 @@ public final class SignalMessage extends SignalCiphertextMessage {
         // Don't set the mac, it will be set by ofSerialized
     }
 
-    @ProtobufBuilder(className = "SignalMessageBuilder")
-    SignalMessage(Mac hmacSha256, Integer version, SignalIdentityPublicKey senderRatchetKey, Integer counter, Integer previousCounter, byte[] ciphertext,
-                         SignalIdentityPublicKey localIdentityKey, SignalIdentityPublicKey remoteIdentityKey, SecretKeySpec macKey) {
+    @TypeBuilder(name = "SignalMessageBuilder")
+    SignalMessage(@ProtobufBuilderParameter.Synthetic Mac hmacSha256,
+                  @ProtobufBuilderParameter.Synthetic Integer version,
+                  @ProtobufBuilderParameter.Field(index = 1) SignalIdentityPublicKey senderRatchetKey,
+                  @ProtobufBuilderParameter.Field(index = 2) Integer counter,
+                  @ProtobufBuilderParameter.Field(index = 3) Integer previousCounter,
+                  @ProtobufBuilderParameter.Field(index = 4) byte[] ciphertext,
+                  @ProtobufBuilderParameter.Synthetic SignalIdentityPublicKey localIdentityKey,
+                  @ProtobufBuilderParameter.Synthetic SignalIdentityPublicKey remoteIdentityKey,
+                  @ProtobufBuilderParameter.Synthetic SecretKeySpec macKey) {
         this.version = version;
         this.senderRatchetKey = senderRatchetKey;
         this.counter = counter;
@@ -60,7 +73,7 @@ public final class SignalMessage extends SignalCiphertextMessage {
     public static SignalMessage ofSerialized(byte[] serialized) {
         try {
             var mac = Arrays.copyOfRange(serialized, serialized.length - MAC_LENGTH, serialized.length);
-            var result = SignalMessageSpec.decode(ProtobufInputStream.fromBytes(serialized, 1, serialized.length - 1 - MAC_LENGTH));
+            var result = SignalMessageSpec.of().decodeProtobufBinary(ProtobufBinaryReader.fromBytes(serialized, 1, serialized.length - 1 - MAC_LENGTH));
             if (result.senderRatchetKey == null || result.counter == null || result.ciphertext == null) {
                 throw new SignalMalformedMessageException("Incomplete message");
             }
@@ -70,7 +83,7 @@ public final class SignalMessage extends SignalCiphertextMessage {
             return result;
         } catch (SignalMalformedMessageException exception) {
             throw exception;
-        } catch (RuntimeException exception) {
+        } catch (ProtobufException | RuntimeException exception) {
             throw new SignalMalformedMessageException(exception);
         }
     }
@@ -91,18 +104,22 @@ public final class SignalMessage extends SignalCiphertextMessage {
 
     @Override
     byte[] serialize() {
-        var messageLength = SignalMessageSpec.sizeOf(this);
-        var serialized = new byte[1 + messageLength + MAC_LENGTH];
         if (version == null) {
             throw new InternalError();
         }
-        serialized[0] = (byte) (version << 4 | CURRENT_VERSION);
-        SignalMessageSpec.encode(this, ProtobufOutputStream.toBytes(serialized, 1));
         if (mac == null || mac.length != MAC_LENGTH) {
             throw new InternalError();
         }
-        System.arraycopy(mac, 0, serialized, 1 + messageLength, MAC_LENGTH);
-        return serialized;
+        try {
+            var messageLength = SignalMessageSpec.of().sizeOfProtobufBinary(this);
+            var serialized = new byte[1 + messageLength + MAC_LENGTH];
+            serialized[0] = (byte) (version << 4 | CURRENT_VERSION);
+            SignalMessageSpec.of().encodeProtobufBinary(this, ProtobufBinaryWriter.toBytes(serialized, 1));
+            System.arraycopy(mac, 0, serialized, 1 + messageLength, MAC_LENGTH);
+            return serialized;
+        } catch (ProtobufException exception) {
+            throw new InternalError("Cannot serialize message", exception);
+        }
     }
 
     public void verifyMac(Mac hmacSha256, SignalIdentityPublicKey senderIdentityPublicKey, SignalIdentityPublicKey receiverIdentityPublicKey, SecretKeySpec macKey) {
@@ -123,18 +140,18 @@ public final class SignalMessage extends SignalCiphertextMessage {
 
     private byte[] getMac(Mac hmacSha256, SecretKeySpec macKey, SignalIdentityPublicKey localIdentityKey, SignalIdentityPublicKey remoteIdentityKey) {
         try {
-            var messageLength = SignalMessageSpec.sizeOf(this);
+            var messageLength = SignalMessageSpec.of().sizeOfProtobufBinary(this);
             var macInput = new byte[SignalIdentityPublicKey.lengthWithType() + SignalIdentityPublicKey.lengthWithType() + 1 + messageLength];
             var offset = localIdentityKey.writeEncodedPointWithType(macInput, 0);
             offset = remoteIdentityKey.writeEncodedPointWithType(macInput, offset);
             macInput[offset++] = (byte) (version << 4 | CURRENT_VERSION);
-            SignalMessageSpec.encode(this, ProtobufOutputStream.toBytes(macInput, offset));
+            SignalMessageSpec.of().encodeProtobufBinary(this, ProtobufBinaryWriter.toBytes(macInput, offset));
 
             hmacSha256.init(macKey);
             var mac = hmacSha256.doFinal(macInput);
 
             return Arrays.copyOf(mac, MAC_LENGTH);
-        } catch (GeneralSecurityException exception) {
+        } catch (GeneralSecurityException | ProtobufException exception) {
             throw new InternalError("Mac error", exception);
         }
     }
